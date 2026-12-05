@@ -130,18 +130,18 @@ In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into
 
 ## Step 3: Pin the Plugin Release in Bloem Server
 
-`bloem.storage.infinidysk` enforces `RequirePinned: true`. On **every** Bloem Server host (active and standby), add the release's exact entry from the [Bloem plugin catalog](https://github.com/Bloem-Studios/bloem-plugins) (`infinidysk-v0.1.5`) to the JSON map pointed to by `BLOEM_NATIVE_STORAGE_APPROVALS` (e.g. `/opt/bloem/native-storage-approvals.json`):
+`bloem.storage.infinidysk` enforces `RequirePinned: true`. On **every** Bloem Server host (active and standby), add the release's exact entry from the [Bloem plugin catalog](https://github.com/Bloem-Studios/bloem-plugins) (`infinidysk-v0.1.6`) to the JSON map pointed to by `BLOEM_NATIVE_STORAGE_APPROVALS` (e.g. `/opt/bloem/native-storage-approvals.json`):
 
 ```json
 {
-  "infinidysk-0.1.5-linux-amd64-6dd8669b39ce": {
+  "infinidysk-0.1.6-linux-amd64-be61bbc25ba4": {
     "os": "linux",
     "arch": "amd64",
-    "checksum": "6dd8669b39ce3edad4d4d99b4782173ddaf16f803d79805852856bfb2c2e3998",
+    "checksum": "be61bbc25ba46067b632032823280a8f0969e222d23749f19758d7f439ea9e4a",
     "manifest": {
       "pluginId": "bloem.storage.infinidysk",
-      "version": "0.1.5",
-      "checksum": "6dd8669b39ce3edad4d4d99b4782173ddaf16f803d79805852856bfb2c2e3998",
+      "version": "0.1.6",
+      "checksum": "be61bbc25ba46067b632032823280a8f0969e222d23749f19758d7f439ea9e4a",
       "siloApiVersion": "v1",
       "supportedPlatforms": [
         { "os": "linux", "arch": "amd64" },
@@ -327,7 +327,7 @@ Run through all five checks before retiring any legacy rclone FUSE mount on read
 
 ### Measured end-to-end streaming performance
 
-The table below shows real end-to-end measurements through the full Bloem playback read path (`GET /api/v2/direct-download` -> Bloem `nativestorage.ReadAhead` in 2 MiB pooled blocks, 4 blocks ahead -> gRPC `StorageProvider.Read` with 4 MiB stream / 16 MiB connection flow-control windows, 256 KiB server write buffers, and pooled 128 KiB chunks -> `bloem.storage.infinidysk v0.1.5` with adaptive 16 MiB sequential stream coalescing -> HTTP `Range` GETs to Infinidysk 2.x on a private LAN with `max_playback`, 4 GiB RAM cache, 120 GiB NVMe disk cache, and 80 MiB read-ahead):
+The table below shows real end-to-end measurements through the full Bloem playback read path (`GET /api/v2/direct-download` -> Bloem `nativestorage.ReadAhead` in 2 MiB pooled blocks, 4 blocks ahead -> gRPC `StorageProvider.Read` with 4 MiB stream / 16 MiB connection flow-control windows, 256 KiB server write buffers, and pooled 128 KiB chunks -> `bloem.storage.infinidysk v0.1.6` with adaptive 16 MiB sequential stream coalescing -> HTTP `Range` GETs to Infinidysk 2.x on a private LAN with `max_playback`, 4 GiB RAM cache, 120 GiB NVMe disk cache, and 80 MiB read-ahead):
 
 | Scenario | Payload | TTFB | Throughput | Bitrate Equivalent |
 | --- | --- | --- | --- | --- |
@@ -337,7 +337,7 @@ The table below shows real end-to-end measurements through the full Bloem playba
 | **Warm start** (0–32 MiB from RAM / NVMe) | 32 MiB | **~99 ms** | **~153.4 MiB/s** | **~1,227 Mbps** |
 | **Warm mid-file seek** (16 MiB at 50% offset) | 16 MiB | **~67 ms** | **~144.1 MiB/s** | **~1,153 Mbps** |
 | **Warm sustained stream** (32–160 MiB from RAM / NVMe) | 128 MiB | **~74 ms** | **~259.1 MiB/s** | **~2,072 Mbps** |
-| **4 concurrent warm streams** (32 MiB each) | 128 MiB total | **~147 ms max** | **~262.3 MiB/s** | **~2,098 Mbps aggregate** |
+| **4 concurrent warm streams** (32 MiB each) | 128 MiB total | **~124 ms max** | **~400.3 MiB/s** | **~3,202 Mbps aggregate** |
 | **8 concurrent warm streams** (32 MiB each) | 256 MiB total | **~174 ms max** | **~458.9 MiB/s** | **~3,671 Mbps aggregate** |
 
 **Key takeaways:**

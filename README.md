@@ -22,7 +22,7 @@ Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://githu
 
 ## Streaming performance
 
-Measured end-to-end through Bloem Server (`/api/v2/direct-download`, `nativestorage.ReadAhead` 2 MiB blocks, 4 blocks ahead, 4 MiB gRPC stream window) -> `bloem.storage.infinidysk` (`v0.1.5`, adaptive 16 MiB sequential stream coalescing + 256 KiB gRPC write buffer) -> Infinidysk 2.x (`max_playback` preset, 4 GiB RAM cache, 120 GiB NVMe disk cache, 80 MiB read-ahead) on a private LAN:
+Measured end-to-end through Bloem Server (`/api/v2/direct-download`, `nativestorage.ReadAhead` 2 MiB blocks, 4 blocks ahead, 4 MiB gRPC stream window) -> `bloem.storage.infinidysk` (`v0.1.6`, adaptive 16 MiB sequential stream coalescing + 256 KiB gRPC write buffer via SDK `v0.29.3`) -> Infinidysk 2.x (`max_playback` preset, 4 GiB RAM cache, 120 GiB NVMe disk cache, 80 MiB read-ahead) on a private LAN:
 
 | Workload | TTFB | Sustained Throughput | Equivalent Bitrate |
 | --- | --- | --- | --- |
