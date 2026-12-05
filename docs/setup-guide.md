@@ -213,8 +213,8 @@ curl -fsS -X POST https://bloem.example/api/bloem/v2/admin/platform/native-stora
         \"link_target_prefix\": \"/mnt/infinidysk\",
         \"media_kinds\": [\"series\"],
         \"allow_insecure_http\": true,
-        \"max_concurrent_reads\": 64,
-        \"index_ttl_seconds\": 30
+        \"max_concurrent_reads\": 128,
+        \"index_ttl_seconds\": 120
       }
     }
   }" | jq '.source | {source_key, installation_id, enabled}'
@@ -352,7 +352,7 @@ On high-bandwidth pipes, concurrent **Direct Play** capacity is usually bounded 
 
 | Link / Profile | 1080p WEB-DL (10–15 Mbps) | 4K WEB-DL (25–30 Mbps) | 4K UHD Remux (60–80 Mbps) | Suggested Tuning |
 | --- | --- | --- | --- | --- |
-| **1 Gbps (~940 Mbps usable)** | ~60–90 streams | ~30–35 streams | ~11–15 streams | `max_concurrent_reads: 64`, `READ_AHEAD_MB=60–80`, `READ_AHEAD_MEMORY_MB=3072–4096`, `MEMORY_CACHE_MB=4096` |
+| **1 Gbps (~940 Mbps usable)** | ~60–90 streams | ~30–35 streams | ~11–15 streams | `max_concurrent_reads: 64–128`, `READ_AHEAD_MB=60–80`, `READ_AHEAD_MEMORY_MB=3072–4096`, `MEMORY_CACHE_MB=4096` |
 | **10 Gbps — Cold Usenet** *(pooled backbones, ~2–4 Gbps)* | ~150–300 streams | ~70–140 streams | ~25–55 streams | `max_concurrent_reads: 128–256`, `READ_AHEAD_MB=40–80`, `READ_AHEAD_MEMORY_MB=16384–32768`, NVMe disk cache |
 | **10 Gbps — Warm Cache** *(single Bloem node, ~5–7 Gbps)* | ~350–600 streams | ~170–260 streams | ~65–110 streams | `max_concurrent_reads: 128–256` (HTTP keep-alive pool scales with `max_concurrent_reads`); add a second Bloem API node to saturate the full 10 Gbps |
 
