@@ -508,7 +508,7 @@ func TestServiceConfigureAndManifestSubcommand(t *testing.T) {
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("invalid manifest JSON: %v\n%s", err, out)
 	}
-	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.4" {
+	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.5" {
 		t.Fatalf("unexpected manifest output: %+v", m)
 	}
 }
@@ -988,4 +988,160 @@ func TestStaleWhileRevalidateIndexCache(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("background stale-while-revalidate did not refresh size to %d (calls=%d)", sz2, listCalls.Load())
+}
+
+func TestSequentialStreamCoalescingAndForwardSkip(t *testing.T) {
+	const fileSize = 16 << 20
+	data := make([]byte, fileSize)
+	for i := range data {
+		data[i] = byte((i * 31) ^ (i >> 8))
+	}
+	var rangeCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rangeCalls.Add(1)
+		rng := strings.TrimPrefix(r.Header.Get("Range"), "bytes=")
+		sStr, eStr, _ := strings.Cut(rng, "-")
+		start, _ := strconv.ParseInt(sStr, 10, 64)
+		end, _ := strconv.ParseInt(eStr, 10, 64)
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, fileSize))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(data[start : end+1])
+	}))
+	defer srv.Close()
+
+	cfg, err := (Config{
+		SourceID:          "infinidysk_seq",
+		BaseURL:           srv.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		AllowInsecureHTTP: true,
+	}).Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProvider(cfg, nil)
+	defer p.Close()
+
+	entryID, _ := encodeFileEntryID(testUUID1, "movie.mkv")
+	rev := fileRevision(testUUID1, fileSize)
+	ctx := context.Background()
+
+	// 8 sequential 2 MiB reads over a 16 MiB file must coalesce into 1 HTTP GET.
+	const block = 2 << 20
+	for i := 0; i < 8; i++ {
+		off := int64(i * block)
+		stream := &fakeReadStream{ctx: ctx}
+		if err := p.Read(&pb.ReadRequest{
+			SourceId:         cfg.SourceID,
+			EntryId:          entryID,
+			ExpectedRevision: rev,
+			Offset:           off,
+			Length:           block,
+		}, stream); err != nil {
+			t.Fatalf("block %d Read: %v", i, err)
+		}
+		var got bytes.Buffer
+		for _, ch := range stream.chunks {
+			got.Write(ch.Data)
+		}
+		if !bytes.Equal(got.Bytes(), data[off:off+block]) {
+			t.Fatalf("block %d byte mismatch", i)
+		}
+	}
+	// Adaptive sequential coalescing: block 0 fetches exact 2 MiB (no waste on
+	// random seeks), then blocks 1..7 coalesce into 1 single 14 MiB HTTP GET = 2 total.
+	if calls := rangeCalls.Load(); calls != 2 {
+		t.Fatalf("expected 2 HTTP Range GETs for 8x2MiB adaptive sequential reads (block 0 + coalesced 1..7), got %d", calls)
+	}
+
+	// Verify small forward gap (<= 64 KiB) also reuses a coalesced parked stream.
+	rangeCalls.Store(0)
+	// First two sequential 1 MiB reads prime coalescing on offset 0..1 MiB -> 1..16 MiB.
+	for i := 0; i < 2; i++ {
+		s := &fakeReadStream{ctx: ctx}
+		if err := p.Read(&pb.ReadRequest{
+			SourceId:         cfg.SourceID,
+			EntryId:          entryID,
+			ExpectedRevision: rev,
+			Offset:           int64(i * (1 << 20)),
+			Length:           1 << 20,
+		}, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s3 := &fakeReadStream{ctx: ctx}
+	skipOff := int64((2 << 20) + 16384)
+	if err := p.Read(&pb.ReadRequest{
+		SourceId:         cfg.SourceID,
+		EntryId:          entryID,
+		ExpectedRevision: rev,
+		Offset:           skipOff,
+		Length:           1 << 20,
+	}, s3); err != nil {
+		t.Fatal(err)
+	}
+	var got3 bytes.Buffer
+	for _, ch := range s3.chunks {
+		got3.Write(ch.Data)
+	}
+	if !bytes.Equal(got3.Bytes(), data[skipOff:skipOff+(1<<20)]) {
+		t.Fatalf("forward-skip read mismatch")
+	}
+	if calls := rangeCalls.Load(); calls != 2 {
+		t.Fatalf("expected 2 HTTP GETs total with 16 KiB forward skip reusing coalesced stream, got %d", calls)
+	}
+}
+
+func BenchmarkSequential16MiB(b *testing.B) {
+	const fileSize = 16 << 20
+	payload := bytes.Repeat([]byte("0123456789ABCDEF"), fileSize/16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rng := strings.TrimPrefix(r.Header.Get("Range"), "bytes=")
+		sStr, eStr, _ := strings.Cut(rng, "-")
+		start, _ := strconv.ParseInt(sStr, 10, 64)
+		end, _ := strconv.ParseInt(eStr, 10, 64)
+		slice := payload[start : end+1]
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, fileSize))
+		w.Header().Set("Content-Length", strconv.Itoa(len(slice)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(slice)
+	}))
+	defer srv.Close()
+
+	cfg, err := Config{
+		SourceID:          "bench",
+		BaseURL:           srv.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		AllowInsecureHTTP: true,
+	}.Normalize()
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := NewProvider(cfg, nil)
+	defer p.Close()
+
+	entryID, _ := encodeFileEntryID(testUUID1, "bench.mkv")
+	rev := fileRevision(testUUID1, fileSize)
+	ctx := context.Background()
+
+	b.SetBytes(fileSize)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for blk := int64(0); blk < fileSize; blk += 2 << 20 {
+			stream := &discardReadStream{ctx: ctx}
+			if err := p.Read(&pb.ReadRequest{
+				SourceId:         "bench",
+				EntryId:          entryID,
+				ExpectedRevision: rev,
+				Offset:           blk,
+				Length:           2 << 20,
+			}, stream); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
 }

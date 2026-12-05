@@ -415,7 +415,12 @@ func (p *Provider) Stat(ctx context.Context, req *pb.StatRequest) (*pb.StatRespo
 		}
 	}
 
-	meta, err := p.client.GetFile(ctx, itemUUID)
+	var meta APIFileEntry
+	if p.cfg.LibraryRoot != "" && req.GetExpectedRevision() == "" {
+		meta, err = p.client.LookupIndexed(ctx, itemUUID)
+	} else {
+		meta, err = p.client.GetFile(ctx, itemUUID)
+	}
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -520,25 +525,58 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 		return stream.Send(&pb.ReadChunk{Offset: offset, Data: nil, Eof: true})
 	}
 
-	body, err := p.client.OpenRange(ctx, itemUUID, offset, length, expectedSize)
+	rs, err := p.client.OpenRangeStream(ctx, itemUUID, offset, length, expectedSize)
 	if err != nil {
 		return mapError(err)
 	}
-	defer body.Close()
 
 	bufPtr := readChunkPool.Get().(*[]byte)
 	defer readChunkPool.Put(bufPtr)
 	buf := *bufPtr
 
+	// Read the first chunk; if a reused idle stream was closed by Infinidysk
+	// while parked, transparently open a fresh stream before sending any bytes.
+	wantFirst := int(min(int64(len(buf)), length))
+	n, readErr := io.ReadFull(rs, buf[:wantFirst])
+	if n == 0 && readErr != nil && rs.Reused() && ctx.Err() == nil {
+		rs.Finish(false)
+		rs, err = p.client.OpenRangeFresh(ctx, itemUUID, offset, length, expectedSize)
+		if err != nil {
+			return mapError(err)
+		}
+		n, readErr = io.ReadFull(rs, buf[:wantFirst])
+	}
+
 	var chunk pb.ReadChunk
 	remaining := length
 	curOffset := offset
+	if n > 0 {
+		remaining -= int64(n)
+		chunk.Offset = curOffset
+		chunk.Data = buf[:n]
+		chunk.Eof = remaining == 0
+		if sendErr := stream.Send(&chunk); sendErr != nil {
+			rs.Finish(false)
+			return sendErr
+		}
+		curOffset += int64(n)
+	}
+	if readErr != nil {
+		if remaining == 0 && (errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF)) {
+			rs.Finish(true)
+			return nil
+		}
+		rs.Finish(false)
+		return mapReadStreamError(ctx, readErr)
+	}
+
 	for remaining > 0 {
 		if err := ctx.Err(); err != nil {
+			rs.Finish(false)
 			return status.FromContextError(err).Err()
 		}
 		want := int(min(int64(len(buf)), remaining))
-		n, readErr := io.ReadFull(body, buf[:want])
+		n, readErr := io.ReadFull(rs, buf[:want])
 		if n > 0 {
 			remaining -= int64(n)
 			chunk.Offset = curOffset
@@ -547,24 +585,32 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 			// gRPC marshals chunk synchronously inside Send, so reusing buf on
 			// the next iteration avoids allocating and copying 128 KiB per chunk.
 			if sendErr := stream.Send(&chunk); sendErr != nil {
+				rs.Finish(false)
 				return sendErr
 			}
 			curOffset += int64(n)
 		}
 		if readErr != nil {
-			if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
-				if remaining == 0 {
-					return nil
-				}
-				return status.Error(codes.Unavailable, "unexpected EOF from Infinidysk")
+			if remaining == 0 && (errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF)) {
+				rs.Finish(true)
+				return nil
 			}
-			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return status.FromContextError(ctx.Err()).Err()
-			}
-			return status.Error(codes.Unavailable, "read stream interrupted")
+			rs.Finish(false)
+			return mapReadStreamError(ctx, readErr)
 		}
 	}
+	rs.Finish(true)
 	return nil
+}
+
+func mapReadStreamError(ctx context.Context, readErr error) error {
+	if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+		return status.Error(codes.Unavailable, "unexpected EOF from Infinidysk")
+	}
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return status.FromContextError(ctx.Err()).Err()
+	}
+	return status.Error(codes.Unavailable, "read stream interrupted")
 }
 
 // extractDirectSymlinkID extracts the target item UUID for a virtual symlink

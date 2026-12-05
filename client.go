@@ -27,6 +27,11 @@ const (
 	transportWriteBuf    = 64 << 10
 	maxRangeAttempts     = 2
 	rangeRetryDelay      = 150 * time.Millisecond
+	coalesceMinRead      = 512 << 10
+	coalesceWindow       = 16 << 20
+	maxSkipGap           = 64 << 10
+	idleStreamTTL        = 5 * time.Second
+	idleReapInterval     = 2 * time.Second
 )
 
 var (
@@ -62,6 +67,7 @@ type apiSingleFile struct {
 // Client talks to one Infinidysk server over HTTP keep-alive connections.
 type Client struct {
 	cfg             NormalizedConfig
+	baseURL         *url.URL
 	basicAuthHeader string
 	transport       *http.Transport
 	apiClient       *http.Client
@@ -73,9 +79,24 @@ type Client struct {
 	indexExpires time.Time
 	indexFlight  *indexRefresh
 
+	streamMu       sync.Mutex
+	idleStreams    []*idleStream
+	maxIdleStreams int
+	lastSeqEnd     map[string]int64 // itemID -> end offset of last completed Read (adaptive sequential detection)
+
 	closeCtx    context.Context
 	closeCancel context.CancelFunc
 	bgWG        sync.WaitGroup
+}
+
+type idleStream struct {
+	itemID       string
+	expectedSize int64
+	nextOffset   int64
+	remaining    int64
+	body         io.ReadCloser
+	cancel       context.CancelFunc
+	expires      time.Time
 }
 
 type indexRefresh struct {
@@ -114,30 +135,98 @@ func NewClient(cfg NormalizedConfig, customTransport *http.Transport) *Client {
 		return nil
 	}
 	authHeader := "Basic " + base64.StdEncoding.EncodeToString([]byte(cfg.WebDAVUser+":"+cfg.WebDAVPassword))
+	parsedBase, _ := url.Parse(cfg.BaseURL)
 	closeCtx, closeCancel := context.WithCancel(context.Background())
-	return &Client{
+	maxIdle := min(max(32, cfg.MaxConcurrentReads), 128)
+	c := &Client{
 		cfg:             cfg,
+		baseURL:         parsedBase,
 		basicAuthHeader: authHeader,
 		transport:       tr,
 		apiClient: &http.Client{
 			Transport:     tr,
 			CheckRedirect: checkRedirect,
 		},
-		readSem:     make(chan struct{}, cfg.MaxConcurrentReads),
-		closeCtx:    closeCtx,
-		closeCancel: closeCancel,
+		readSem:        make(chan struct{}, cfg.MaxConcurrentReads),
+		maxIdleStreams: maxIdle,
+		lastSeqEnd:     make(map[string]int64, 64),
+		closeCtx:       closeCtx,
+		closeCancel:    closeCancel,
 	}
+	c.bgWG.Add(1)
+	go c.reapIdleStreams()
+	return c
 }
 
-// Close releases idle HTTP connections and waits for any background index refresh.
+// Close releases idle HTTP connections, parked sequential streams, and background goroutines.
 func (c *Client) Close() {
 	if c.closeCancel != nil {
 		c.closeCancel()
 	}
 	c.bgWG.Wait()
+	c.closeAllIdleStreams()
 	if c.transport != nil {
 		c.transport.CloseIdleConnections()
 	}
+}
+
+func (c *Client) reapIdleStreams() {
+	defer c.bgWG.Done()
+	t := time.NewTicker(idleReapInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-c.closeCtx.Done():
+			return
+		case now := <-t.C:
+			c.pruneExpiredStreams(now)
+		}
+	}
+}
+
+func (c *Client) pruneExpiredStreams(now time.Time) {
+	var expired []*idleStream
+	c.streamMu.Lock()
+	if len(c.idleStreams) > 0 {
+		kept := c.idleStreams[:0]
+		for _, s := range c.idleStreams {
+			if now.After(s.expires) {
+				expired = append(expired, s)
+			} else {
+				kept = append(kept, s)
+			}
+		}
+		c.idleStreams = kept
+	}
+	c.streamMu.Unlock()
+	for _, s := range expired {
+		s.cancel()
+		_ = s.body.Close()
+	}
+}
+
+func (c *Client) closeAllIdleStreams() {
+	c.streamMu.Lock()
+	all := c.idleStreams
+	c.idleStreams = nil
+	c.streamMu.Unlock()
+	for _, s := range all {
+		s.cancel()
+		_ = s.body.Close()
+	}
+}
+
+func (c *Client) cloneURL(relPath string) *url.URL {
+	if c.baseURL == nil {
+		u, _ := url.Parse(c.cfg.BaseURL + relPath)
+		return u
+	}
+	u := *c.baseURL
+	u.Path = c.baseURL.Path + relPath
+	u.RawPath = ""
+	u.RawQuery = ""
+	u.Fragment = ""
+	return &u
 }
 
 // ShardedIDPath returns Infinidysk's 5-level hex-sharded /.ids path for a UUID.
@@ -359,10 +448,183 @@ func (c *Client) fetchFullIndex(ctx context.Context) (map[string]APIFileEntry, e
 	return out, nil
 }
 
+// RangeStream is an active leased HTTP Range stream against Infinidysk.
+// Call Finish(true) after reading all requested bytes cleanly to allow
+// sequential stream reuse, or Finish(false) / Close() to discard it.
+type RangeStream struct {
+	client       *Client
+	itemID       string
+	expectedSize int64
+	nextOffset   int64
+	remaining    int64
+	body         io.ReadCloser
+	cancel       context.CancelFunc
+	stopWatch    func() bool
+	reused       bool
+	once         sync.Once
+}
+
+// Reused reports whether this stream was resumed from the sequential cursor pool.
+func (r *RangeStream) Reused() bool { return r.reused }
+
+// Read reads bytes from the underlying HTTP stream and advances cursor accounting.
+func (r *RangeStream) Read(p []byte) (int, error) {
+	n, err := r.body.Read(p)
+	if n > 0 {
+		r.nextOffset += int64(n)
+		r.remaining -= int64(n)
+	}
+	return n, err
+}
+
+// Abort immediately cancels the underlying HTTP request to unblock any in-flight Read.
+func (r *RangeStream) Abort() {
+	if r.cancel != nil {
+		r.cancel()
+	}
+}
+
+// Finish completes the lease. When clean is true and unread bytes remain in the
+// coalesced window, the live TCP stream is parked for sequential reuse.
+func (r *RangeStream) Finish(clean bool) {
+	r.once.Do(func() {
+		if r.stopWatch != nil {
+			r.stopWatch()
+		}
+		if clean {
+			r.client.recordSeqEnd(r.itemID, r.nextOffset)
+		}
+		if clean && r.remaining > 0 && r.client.closeCtx.Err() == nil {
+			r.client.parkStream(&idleStream{
+				itemID:       r.itemID,
+				expectedSize: r.expectedSize,
+				nextOffset:   r.nextOffset,
+				remaining:    r.remaining,
+				body:         r.body,
+				cancel:       r.cancel,
+				expires:      time.Now().Add(idleStreamTTL),
+			})
+		} else {
+			if r.cancel != nil {
+				r.cancel()
+			}
+			if r.body != nil {
+				_ = r.body.Close()
+			}
+		}
+		<-r.client.readSem
+	})
+}
+
+// Close discards the stream (for io.ReadCloser callers).
+func (r *RangeStream) Close() error {
+	r.Finish(false)
+	return nil
+}
+
+func (c *Client) checkoutStream(id string, expectedSize, offset, length int64) (*idleStream, int64) {
+	now := time.Now()
+	var expired []*idleStream
+	var match *idleStream
+	var matchSkip int64
+
+	c.streamMu.Lock()
+	if len(c.idleStreams) > 0 {
+		kept := c.idleStreams[:0]
+		for _, s := range c.idleStreams {
+			if now.After(s.expires) {
+				expired = append(expired, s)
+				continue
+			}
+			if match == nil && s.itemID == id && s.expectedSize == expectedSize {
+				skip := offset - s.nextOffset
+				if skip >= 0 && skip <= maxSkipGap && s.remaining >= skip+length {
+					match = s
+					matchSkip = skip
+					continue
+				}
+			}
+			kept = append(kept, s)
+		}
+		c.idleStreams = kept
+	}
+	c.streamMu.Unlock()
+
+	for _, s := range expired {
+		s.cancel()
+		_ = s.body.Close()
+	}
+	return match, matchSkip
+}
+
+func (c *Client) recordSeqEnd(id string, endOffset int64) {
+	c.streamMu.Lock()
+	if len(c.lastSeqEnd) >= 512 {
+		clear(c.lastSeqEnd)
+	}
+	c.lastSeqEnd[id] = endOffset
+	c.streamMu.Unlock()
+}
+
+func (c *Client) isSequential(id string, offset int64) bool {
+	c.streamMu.Lock()
+	prev, ok := c.lastSeqEnd[id]
+	c.streamMu.Unlock()
+	if !ok {
+		return false
+	}
+	gap := offset - prev
+	return gap >= 0 && gap <= maxSkipGap
+}
+
+func (c *Client) parkStream(s *idleStream) {
+	if c.closeCtx.Err() != nil {
+		s.cancel()
+		_ = s.body.Close()
+		return
+	}
+	var evicted *idleStream
+	c.streamMu.Lock()
+	if c.closeCtx.Err() != nil {
+		c.streamMu.Unlock()
+		s.cancel()
+		_ = s.body.Close()
+		return
+	}
+	if len(c.idleStreams) >= c.maxIdleStreams {
+		evicted = c.idleStreams[0]
+		copy(c.idleStreams, c.idleStreams[1:])
+		c.idleStreams[len(c.idleStreams)-1] = s
+	} else {
+		c.idleStreams = append(c.idleStreams, s)
+	}
+	c.streamMu.Unlock()
+	if evicted != nil {
+		evicted.cancel()
+		_ = evicted.body.Close()
+	}
+}
+
 // OpenRange opens a streaming HTTP Range GET directly against Infinidysk's
 // sharded /.ids/ endpoint, validating Content-Range against expectedSize.
 // The caller must close the returned io.ReadCloser.
 func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expectedSize int64) (io.ReadCloser, error) {
+	return c.OpenRangeStream(ctx, id, offset, length, expectedSize)
+}
+
+// OpenRangeStream returns a coalesced RangeStream, reusing a parked sequential
+// HTTP stream when available and falling back to a fresh HTTP Range GET.
+func (c *Client) OpenRangeStream(ctx context.Context, id string, offset, length, expectedSize int64) (*RangeStream, error) {
+	return c.openRangeStream(ctx, id, offset, length, expectedSize, true)
+}
+
+// OpenRangeFresh always opens a brand-new HTTP Range GET without checking the
+// sequential cursor pool (used to recover transparently from a stale idle socket).
+func (c *Client) OpenRangeFresh(ctx context.Context, id string, offset, length, expectedSize int64) (*RangeStream, error) {
+	return c.openRangeStream(ctx, id, offset, length, expectedSize, false)
+}
+
+func (c *Client) openRangeStream(ctx context.Context, id string, offset, length, expectedSize int64, allowPool bool) (*RangeStream, error) {
 	idPath, err := ShardedIDPath(id)
 	if err != nil {
 		return nil, ErrNotFound
@@ -377,24 +639,75 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 		return nil, ctx.Err()
 	}
 
+	if allowPool {
+		if idle, skip := c.checkoutStream(id, expectedSize, offset, length); idle != nil {
+			stopWatch := context.AfterFunc(ctx, idle.cancel)
+			if skip > 0 {
+				if _, skipErr := io.CopyN(io.Discard, idle.body, skip); skipErr != nil {
+					stopWatch()
+					idle.cancel()
+					_ = idle.body.Close()
+					// Fall through to open a fresh HTTP Range GET.
+					goto fresh
+				}
+				idle.nextOffset += skip
+				idle.remaining -= skip
+			}
+			return &RangeStream{
+				client:       c,
+				itemID:       id,
+				expectedSize: expectedSize,
+				nextOffset:   idle.nextOffset,
+				remaining:    idle.remaining,
+				body:         idle.body,
+				cancel:       idle.cancel,
+				stopWatch:    stopWatch,
+				reused:       true,
+			}, nil
+		}
+	}
+
+fresh:
+	winLen := length
+	if length >= coalesceMinRead && offset+length < expectedSize && c.isSequential(id, offset) {
+		wantWin := max(length, int64(coalesceWindow))
+		if avail := expectedSize - offset; wantWin > avail {
+			wantWin = avail
+		}
+		winLen = wantWin
+	}
+
 	var rangeBuf [48]byte
 	rb := append(rangeBuf[:0], "bytes="...)
 	rb = strconv.AppendInt(rb, offset, 10)
 	rb = append(rb, '-')
-	rb = strconv.AppendInt(rb, offset+length-1, 10)
+	rb = strconv.AppendInt(rb, offset+winLen-1, 10)
 	rangeHeader := string(rb)
 
 	for attempt := 0; attempt < maxRangeAttempts; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+idPath, nil)
-		if err != nil {
-			<-c.readSem
-			return nil, ErrUnavailable
-		}
+		streamCtx, streamCancel := context.WithCancel(c.closeCtx)
+		stopWatch := context.AfterFunc(ctx, streamCancel)
+
+		req := (&http.Request{
+			Method:     http.MethodGet,
+			URL:        c.cloneURL(idPath),
+			Proto:      "HTTP/1.1",
+			ProtoMajor: 1,
+			ProtoMinor: 1,
+			Header:     make(http.Header, 2),
+		}).WithContext(streamCtx)
+		req.Host = req.URL.Host
 		req.Header.Set("Authorization", c.basicAuthHeader)
 		req.Header.Set("Range", rangeHeader)
 
 		resp, err := c.apiClient.Do(req)
 		if err != nil {
+			stopWatch()
+			streamCancel()
+			if ctx.Err() != nil {
+				<-c.readSem
+				return nil, ctx.Err()
+			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				<-c.readSem
 				return nil, err
@@ -407,14 +720,19 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 		}
 
 		drainAndClose := func() {
+			stopWatch()
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
+			streamCancel()
 		}
 
+		var gotLen int64
 		switch resp.StatusCode {
 		case http.StatusPartialContent:
 			start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
-			if !ok || start != offset || end != offset+length-1 || total != expectedSize {
+			// Accept either our exact coalesced window or a smaller server-capped range
+			// as long as it covers at least the caller's requested length.
+			if !ok || start != offset || end < offset+length-1 || end > offset+winLen-1 || total != expectedSize {
 				drainAndClose()
 				<-c.readSem
 				if ok && total != expectedSize {
@@ -422,12 +740,14 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 				}
 				return nil, ErrUnavailable
 			}
+			gotLen = end - start + 1
 		case http.StatusOK:
-			if offset != 0 || length != expectedSize || (resp.ContentLength >= 0 && resp.ContentLength != expectedSize) {
+			if offset != 0 || winLen != expectedSize || (resp.ContentLength >= 0 && resp.ContentLength != expectedSize) {
 				drainAndClose()
 				<-c.readSem
 				return nil, ErrRevisionConflict
 			}
+			gotLen = expectedSize
 		case http.StatusRequestedRangeNotSatisfiable:
 			drainAndClose()
 			<-c.readSem
@@ -453,9 +773,16 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 			return nil, ErrUnavailable
 		}
 
-		return &semReadCloser{
-			ReadCloser: resp.Body,
-			release:    func() { <-c.readSem },
+		return &RangeStream{
+			client:       c,
+			itemID:       id,
+			expectedSize: expectedSize,
+			nextOffset:   offset,
+			remaining:    gotLen,
+			body:         resp.Body,
+			cancel:       streamCancel,
+			stopWatch:    stopWatch,
+			reused:       false,
 		}, nil
 	}
 
@@ -472,18 +799,6 @@ func sleepWithContext(ctx context.Context, d time.Duration) bool {
 	case <-ctx.Done():
 		return false
 	}
-}
-
-type semReadCloser struct {
-	io.ReadCloser
-	once    sync.Once
-	release func()
-}
-
-func (s *semReadCloser) Close() error {
-	err := s.ReadCloser.Close()
-	s.once.Do(s.release)
-	return err
 }
 
 func (c *Client) getJSON(ctx context.Context, relPath string, dest any) error {
