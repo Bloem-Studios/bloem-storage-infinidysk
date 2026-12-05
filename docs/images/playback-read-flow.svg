@@ -23,15 +23,15 @@
 <text x="630" y="150" font-size="16" font-weight="700" fill="#6D28D9" text-anchor="start">3. gRPC Read()</text>
 <text x="630" y="174" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Acquires plugin readSem slot</text>
 <text x="630" y="192" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">(max_concurrent_reads, default</text>
-<text x="630" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">64); maps UUID -&gt;</text>
+<text x="630" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">128); maps UUID -&gt;</text>
 <text x="630" y="228" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">/.ids/a/b/c/d/e/&lt;uuid&gt;.</text>
 <line x1="874" y1="209" x2="896" y2="209" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="898" y="120" width="260" height="178" rx="14" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.6"/>
 <text x="916" y="150" font-size="16" font-weight="700" fill="#0369A1" text-anchor="start">4. Infinidysk HTTP</text>
-<text x="916" y="174" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Issues pooled HTTP Range:</text>
-<text x="916" y="192" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">bytes=start-end with Basic auth;</text>
-<text x="916" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">same-origin redirect guard; no</text>
-<text x="916" y="228" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">proxy leaks.</text>
+<text x="916" y="174" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Pooled HTTP Range (adaptive 16 MiB</text>
+<text x="916" y="192" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">sequential coalescing, 1-attempt</text>
+<text x="916" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">5xx retry, same-origin redirect</text>
+<text x="916" y="228" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">guard).</text>
 <line x1="1028" y1="300" x2="1028" y2="344" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="760" y="348" width="400" height="166" rx="14" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6"/>
 <text x="778" y="378" font-size="16" font-weight="700" fill="#B45309" text-anchor="start">5. Content-Range pin check</text>

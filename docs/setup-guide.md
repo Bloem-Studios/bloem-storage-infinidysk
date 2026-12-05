@@ -130,18 +130,18 @@ In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into
 
 ## Step 3: Pin the Plugin Release in Bloem Server
 
-`bloem.storage.infinidysk` enforces `RequirePinned: true`. On **every** Bloem Server host (active and standby), add the release's exact entry from the [Bloem plugin catalog](https://github.com/Bloem-Studios/bloem-plugins) (`infinidysk-v0.1.1`) to the JSON map pointed to by `BLOEM_NATIVE_STORAGE_APPROVALS` (e.g. `/opt/bloem/native-storage-approvals.json`):
+`bloem.storage.infinidysk` enforces `RequirePinned: true`. On **every** Bloem Server host (active and standby), add the release's exact entry from the [Bloem plugin catalog](https://github.com/Bloem-Studios/bloem-plugins) (`infinidysk-v0.1.5`) to the JSON map pointed to by `BLOEM_NATIVE_STORAGE_APPROVALS` (e.g. `/opt/bloem/native-storage-approvals.json`):
 
 ```json
 {
-  "infinidysk-0.1.1-linux-amd64-b26d5992632f": {
+  "infinidysk-0.1.5-linux-amd64-6dd8669b39ce": {
     "os": "linux",
     "arch": "amd64",
-    "checksum": "b26d5992632f308213f6e5ad6c4ef4348c3bb62820e00e76f6cba3b74ae4781d",
+    "checksum": "6dd8669b39ce3edad4d4d99b4782173ddaf16f803d79805852856bfb2c2e3998",
     "manifest": {
       "pluginId": "bloem.storage.infinidysk",
-      "version": "0.1.1",
-      "checksum": "b26d5992632f308213f6e5ad6c4ef4348c3bb62820e00e76f6cba3b74ae4781d",
+      "version": "0.1.5",
+      "checksum": "6dd8669b39ce3edad4d4d99b4782173ddaf16f803d79805852856bfb2c2e3998",
       "siloApiVersion": "v1",
       "supportedPlatforms": [
         { "os": "linux", "arch": "amd64" },
@@ -362,8 +362,8 @@ On high-bandwidth pipes, concurrent **Direct Play** capacity is usually bounded 
 
 | Lever | Where | Guidance |
 | --- | --- | --- |
-| `max_concurrent_reads` | Plugin `connection` (default `64`) | Keep `>=` peak concurrent viewer streams + transcode segments + probes, while staying within Infinidysk's NNTP connection budget. |
-| `index_ttl_seconds` | Plugin `connection` (default `30`) | In symlink-tree mode, increase to `60–120` s on large Infinidysk libraries (`>10k` files) to reduce full `/api/v1/files` refreshes during back-to-back scans. |
+| `max_concurrent_reads` | Plugin `connection` (default `128`) | Keep `>=` peak concurrent viewer streams + transcode segments + probes, while staying within Infinidysk's NNTP connection budget. |
+| `index_ttl_seconds` | Plugin `connection` (default `120`) | In symlink-tree mode, refreshes run in the background (stale-while-revalidate, up to 2M files); increase up to `300–600` s on very large libraries. |
 | `INFINIDYSK__PERFORMANCE__MEMORY_CACHE_MB` | Infinidysk env | Size generously (e.g. 4–8 GiB) so active streams and seeks hit RAM without re-fetching NNTP segments. |
 | `INFINIDYSK__PERFORMANCE__READ_AHEAD_MB` | Infinidysk env | `64–80` MiB balances fast sequential playback against wasted read-ahead on ffprobe/seeks. |
 | `INFINIDYSK__PERFORMANCE__DISK_CACHE_GB` | Infinidysk env | Put on NVMe SSD; keeps recently played or drilled episodes warm across restarts. |

@@ -493,8 +493,8 @@ def playback_read_flow():
     row1 = [
         (PALETTE["indigo"], "1. Viewer request", "Direct Play, Direct Download, or Transcode Node requests byte range [offset, length] for file_id."),
         (o, "2. Bloem auth & resolve", "Checks viewer access, source enabled state, and fallback preflight; resolves bloem_storage_file_refs (entry_id + revision)."),
-        (v, "3. gRPC Read()", "Acquires plugin readSem slot (max_concurrent_reads, default 64); maps UUID -> /.ids/a/b/c/d/e/<uuid>."),
-        (sk, "4. Infinidysk HTTP", "Issues pooled HTTP Range: bytes=start-end with Basic auth; same-origin redirect guard; no proxy leaks."),
+        (v, "3. gRPC Read()", "Acquires plugin readSem slot (max_concurrent_reads, default 128); maps UUID -> /.ids/a/b/c/d/e/<uuid>."),
+        (sk, "4. Infinidysk HTTP", "Pooled HTTP Range (adaptive 16 MiB sequential coalescing, 1-attempt 5xx retry, same-origin redirect guard)."),
     ]
     x = 40
     for i, (c, title, body) in enumerate(row1):
