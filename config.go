@@ -136,12 +136,17 @@ func (c Config) Normalize() (NormalizedConfig, error) {
 	out.LinkTargetPrefix = strings.TrimRight(path.Clean(out.LinkTargetPrefix), "/")
 
 	if len(c.MediaKinds) == 0 {
-		out.MediaKinds = []string{"movie", "series"}
+		out.MediaKinds = []string{"movies", "series"}
 	} else {
 		seen := make(map[string]bool, len(c.MediaKinds))
 		for _, k := range c.MediaKinds {
 			k = strings.TrimSpace(k)
-			if k != "movie" && k != "series" {
+			if k == "movie" {
+				// Accept legacy singular value from pre-v0.1.3 configs/forms and
+				// normalize to Bloem's canonical plural media kind.
+				k = "movies"
+			}
+			if k != "movies" && k != "series" {
 				return NormalizedConfig{}, errors.New("unsupported media_kind")
 			}
 			if !seen[k] {

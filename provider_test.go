@@ -505,7 +505,7 @@ func TestServiceConfigureAndManifestSubcommand(t *testing.T) {
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("invalid manifest JSON: %v\n%s", err, out)
 	}
-	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.2" {
+	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.3" {
 		t.Fatalf("unexpected manifest output: %+v", m)
 	}
 }
@@ -528,7 +528,7 @@ func TestDirectAPIModeVirtualSymlinksAndPureMoviesSeries(t *testing.T) {
 		WebDAVUser:        testUser,
 		WebDAVPassword:    testPass,
 		RootPath:          "/content/organized",
-		MediaKinds:        []string{"movie", "series"},
+		MediaKinds:        []string{"movies", "series"},
 		AllowInsecureHTTP: true,
 	}).Normalize()
 	if err != nil {
@@ -542,7 +542,7 @@ func TestDirectAPIModeVirtualSymlinksAndPureMoviesSeries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Describe: %v", err)
 	}
-	if len(desc.Sources) != 1 || len(desc.Sources[0].MediaKinds) != 2 {
+	if len(desc.Sources) != 1 || len(desc.Sources[0].MediaKinds) != 2 || desc.Sources[0].MediaKinds[0] != "movies" || desc.Sources[0].MediaKinds[1] != "series" {
 		t.Fatalf("unexpected describe: %+v", desc.Sources)
 	}
 
@@ -780,5 +780,53 @@ func BenchmarkRead2MiB(b *testing.B) {
 		if err := p.Read(req, stream); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestConfigMediaKindsCanonicalization(t *testing.T) {
+	base := Config{
+		BaseURL:        "https://infinidysk.example",
+		APIKey:         testKey,
+		WebDAVUser:     testUser,
+		WebDAVPassword: testPass,
+	}
+
+	cases := []struct {
+		name    string
+		input   []string
+		want    []string
+		wantErr bool
+	}{
+		{name: "default", input: nil, want: []string{"movies", "series"}},
+		{name: "canonical_movies_series", input: []string{"movies", "series"}, want: []string{"movies", "series"}},
+		{name: "legacy_singular_movie", input: []string{"movie", "series"}, want: []string{"movies", "series"}},
+		{name: "legacy_movie_only", input: []string{"movie"}, want: []string{"movies"}},
+		{name: "dedup_legacy_and_canonical", input: []string{"movie", "movies", "series"}, want: []string{"movies", "series"}},
+		{name: "unsupported", input: []string{"ebooks"}, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base
+			cfg.MediaKinds = tc.input
+			norm, err := cfg.Normalize()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %v, got nil", tc.input)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Normalize(%v): %v", tc.input, err)
+			}
+			if len(norm.MediaKinds) != len(tc.want) {
+				t.Fatalf("got %v, want %v", norm.MediaKinds, tc.want)
+			}
+			for i := range tc.want {
+				if norm.MediaKinds[i] != tc.want[i] {
+					t.Fatalf("got %v, want %v", norm.MediaKinds, tc.want)
+				}
+			}
+		})
 	}
 }

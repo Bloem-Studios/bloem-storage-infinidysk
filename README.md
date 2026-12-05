@@ -60,7 +60,7 @@ The plugin defines one configuration object, `connection` ("Infinidysk storage c
 | `root_path` | no | `/content` | Infinidysk directory to browse in Direct API mode. |
 | `library_root` | no | `""` | Optional local absolute path of a symlink tree (platform-admin-only in Bloem). |
 | `link_target_prefix` | no | `/mnt/fallback/dav` | Required prefix before `/.ids/` on symlink targets in Symlink-tree mode (platform-admin-only). |
-| `media_kinds` | no | `["movie","series"]` | Supported library kinds (`movie`, `series`). |
+| `media_kinds` | no | `["movies","series"]` | Supported library kinds (`movies`, `series`; legacy `"movie"` is normalized to `"movies"`). |
 | `allow_insecure_http` | no | `false` | Allow plain `http://` on a trusted private network (credentials sent unencrypted). |
 | `max_concurrent_reads` | no | `64` | Maximum concurrent HTTP `Range` reads to Infinidysk (`1..512`). |
 | `index_ttl_seconds` | no | `30` | Metadata index cache lifetime in Symlink-tree mode (`1..600`). |
