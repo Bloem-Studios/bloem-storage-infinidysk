@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-labelledby="t d" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title id="t">Bloem + Infinidysk complete system architecture</title>
+<desc id="d">Complete deployment architecture showing Bloem Server with the bloem.storage.infinidysk plugin talking directly to Infinidysk over HTTP for metadata and byte ranges, with optional Arr/harvester symlink organization and rsync mirroring, and zero rclone or FUSE mounts on the Bloem reader host.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9CA3AF"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="779" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Complete system architecture</text>
+<text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Bloem reads directly from Infinidysk over HTTP; no rclone or FUSE mount runs on the Bloem reader host.</text>
+<rect x="40" y="114" width="520" height="412" rx="16" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.8"/>
+<text x="62" y="146" font-size="17" font-weight="700" fill="#C2410C" text-anchor="start">Bloem Reader Host (zero FUSE / zero rclone)</text>
+<rect x="62" y="164" width="476" height="118" rx="14" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.6"/>
+<text x="80" y="194" font-size="16" font-weight="700" fill="#4338CA" text-anchor="start">Bloem Server (silo-server)</text>
+<text x="80" y="218" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Catalog, playback preflight, fallback hiding, scan scheduler,</text>
+<text x="80" y="236" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">transcode node relay. Verifies plugin binary against</text>
+<text x="80" y="254" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">BLOEM_NATIVE_STORAGE_APPROVALS before launch.</text>
+<line x1="300" y1="284" x2="300" y2="314" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="312" y="304" font-size="12.5" font-weight="600" fill="#4B5563" text-anchor="start">gRPC StorageProvider (128 KiB chunks)</text>
+<rect x="62" y="318" width="476" height="114" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
+<text x="80" y="348" font-size="16" font-weight="700" fill="#6D28D9" text-anchor="start">bloem.storage.infinidysk plugin subprocess</text>
+<text x="80" y="372" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Pooled HTTP client (max_concurrent_reads semaphore). Direct API</text>
+<text x="80" y="390" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">mode (/content) or local symlink-tree mode (os.Readlink -&gt;</text>
+<text x="80" y="408" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">/.ids/&lt;shard&gt;/&lt;uuid&gt; + singleflight index cache).</text>
+<rect x="62" y="448" width="476" height="58" rx="10" fill="#FFFFFF" stroke="#FA6400" stroke-width="1.2" stroke-dasharray="5 3"/>
+<text x="80" y="473" font-size="13" font-weight="600" fill="#101827" text-anchor="start">Optional ro bind: /mnt/fallback/library (symlinks only, never dereferenced)</text>
+<text x="80" y="494" font-size="12" font-weight="normal" fill="#4B5563" text-anchor="start">Target strings like /mnt/fallback/dav/.ids/a/b/c/d/e/&lt;uuid&gt; parsed as text</text>
+<rect x="640" y="114" width="520" height="412" rx="16" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.8"/>
+<text x="662" y="146" font-size="17" font-weight="700" fill="#0369A1" text-anchor="start">Infinidysk Host (port 3000, firewall allow-listed)</text>
+<rect x="662" y="164" width="476" height="122" rx="14" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
+<text x="680" y="194" font-size="16" font-weight="700" fill="#047857" text-anchor="start">Infinidysk v2 (MOUNT__FUSE=false)</text>
+<text x="680" y="218" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">JSON Explorer API: GET /api/v1/files &amp; /api/v1/files/{id}</text>
+<text x="680" y="236" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">(X-Api-Key). Content-addressed Range endpoint: GET</text>
+<text x="680" y="254" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">/.ids/&lt;5-level-shard&gt;/&lt;uuid&gt; (WebDAV Basic auth).</text>
+<line x1="900" y1="288" x2="900" y2="318" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="662" y="322" width="228" height="104" rx="14" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6"/>
+<text x="680" y="352" font-size="16" font-weight="700" fill="#B45309" text-anchor="start">RAM &amp; NVMe disk cache</text>
+<text x="680" y="376" font-size="12.5" font-weight="normal" fill="#101827" text-anchor="start">Read-ahead + hot segment cache</text>
+<text x="680" y="394" font-size="12.5" font-weight="normal" fill="#101827" text-anchor="start">(e.g. 4 GiB RAM, 120 GiB NVMe)</text>
+<text x="680" y="412" font-size="12.5" font-weight="normal" fill="#101827" text-anchor="start">absorbs seeks &amp; probes.</text>
+<rect x="910" y="322" width="228" height="104" rx="14" fill="#F3F4F6" stroke="#9CA3AF" stroke-width="1.6"/>
+<text x="928" y="352" font-size="16" font-weight="700" fill="#374151" text-anchor="start">Usenet NNTP providers</text>
+<text x="928" y="376" font-size="12.5" font-weight="normal" fill="#101827" text-anchor="start">Backbone + fill servers</text>
+<text x="928" y="394" font-size="12.5" font-weight="normal" fill="#101827" text-anchor="start">fetched on cache miss;</text>
+<text x="928" y="412" font-size="12.5" font-weight="normal" fill="#101827" text-anchor="start">verified by Infinidysk health</text>
+<text x="928" y="430" font-size="12.5" font-weight="normal" fill="#101827" text-anchor="start">checks.</text>
+<line x1="892" y1="374" x2="908" y2="374" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="662" y="448" width="476" height="58" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="680" y="473" font-size="13" font-weight="600" fill="#101827" text-anchor="start">Optional writer stack (same host or storage host): Sonarr / Radarr / Harvester</text>
+<text x="680" y="494" font-size="12" font-weight="normal" fill="#4B5563" text-anchor="start">Uses rw WebDAV mount only for Arr completed-symlink moves -&gt; writes /mnt/fallback/library</text>
+<line x1="540" y1="358" x2="658" y2="214" stroke="#8B5CF6" stroke-width="2.2" marker-end="url(#arrow)"/>
+<text x="598" y="250" font-size="12.5" font-weight="600" fill="#6D28D9" text-anchor="middle">GET /api/v1/files</text>
+<text x="598" y="267" font-size="11.5" font-weight="normal" fill="#4B5563" text-anchor="middle">(X-Api-Key)</text>
+<line x1="540" y1="392" x2="658" y2="250" stroke="#0EA5E9" stroke-width="2.2" marker-end="url(#arrow)"/>
+<text x="602" y="336" font-size="12.5" font-weight="600" fill="#0369A1" text-anchor="middle">HTTP Range GET</text>
+<text x="602" y="353" font-size="11.5" font-weight="normal" fill="#4B5563" text-anchor="middle">/.ids/&lt;shard&gt;/&lt;uuid&gt;</text>
+<line x1="660" y1="478" x2="542" y2="478" stroke="#9CA3AF" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<text x="601" y="468" font-size="12" font-weight="600" fill="#6B7280" text-anchor="middle">rsync symlinks</text>
+<rect x="40" y="556" width="520" height="110" rx="14" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
+<text x="58" y="586" font-size="16" font-weight="700" fill="#047857" text-anchor="start">Viewers (Web, Apple, Android, Jellyfin) &amp; Transcode Nodes</text>
+<text x="58" y="610" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Direct Play or HLS transcode reads bytes via Bloem Server -&gt; gRPC -&gt;</text>
+<text x="58" y="628" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Infinidysk HTTP Range. Fallback copies stay hidden while primary disk</text>
+<text x="58" y="646" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">storage is healthy.</text>
+<line x1="300" y1="554" x2="300" y2="528" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="640" y="556" width="520" height="110" rx="14" fill="#F0FDFA" stroke="#14B8A6" stroke-width="1.6"/>
+<text x="658" y="586" font-size="16" font-weight="700" fill="#0F766E" text-anchor="start">Weekly Read Drill &amp; Monitoring (no FUSE)</text>
+<text x="658" y="610" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Host drill reads random symlinks directly from Infinidysk HTTP /.ids/</text>
+<text x="658" y="628" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">(head + middle Range GETs) and pushes TTFB &amp; throughput gauges to</text>
+<text x="658" y="646" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Prometheus.</text>
+<line x1="900" y1="554" x2="900" y2="528" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="40" y="690" width="1120" height="62" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+<text x="600" y="718" font-size="13.5" font-weight="600" fill="#101827" text-anchor="middle">Why no FUSE on reader hosts: eliminates stale FUSE mounts, double buffering, rclone VFS overhead, and kernel D-state hangs.</text>
+<text x="600" y="739" font-size="12.5" font-weight="normal" fill="#4B5563" text-anchor="middle">Every read is bounded by context timeouts, max_concurrent_reads, and Content-Range size verification.</text>
+</svg>

@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+"""Draw SVG architecture, flow and setup diagrams under docs/images/.
+
+Stdlib only, matching Bloem Server's visual palette and card layout so the
+plugin docs and Bloem Server docs read as one cohesive set.
+
+Usage:
+  python3 scripts/draw-diagrams.py          # regenerate all SVGs
+  python3 scripts/draw-diagrams.py --check  # fail if any SVG is out of date
+"""
+import os
+import sys
+from xml.sax.saxutils import escape
+
+FONT = "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif"
+INK = "#101827"
+MUTED = "#4B5563"
+SOFT = "#6B7280"
+LINE = "#9CA3AF"
+
+PALETTE = {
+    "orange": {"fill": "#FFF4EC", "stroke": "#FA6400", "label": "#C2410C"},
+    "indigo": {"fill": "#EEF2FF", "stroke": "#6366F1", "label": "#4338CA"},
+    "violet": {"fill": "#F5F3FF", "stroke": "#8B5CF6", "label": "#6D28D9"},
+    "emerald": {"fill": "#ECFDF5", "stroke": "#10B981", "label": "#047857"},
+    "sky": {"fill": "#F0F9FF", "stroke": "#0EA5E9", "label": "#0369A1"},
+    "teal": {"fill": "#F0FDFA", "stroke": "#14B8A6", "label": "#0F766E"},
+    "amber": {"fill": "#FFFBEB", "stroke": "#F59E0B", "label": "#B45309"},
+    "red": {"fill": "#FEF2F2", "stroke": "#EF4444", "label": "#B91C1C"},
+    "grey": {"fill": "#F3F4F6", "stroke": "#9CA3AF", "label": "#374151"},
+}
+
+_CHAR = {"normal": 0.5, "600": 0.53, "700": 0.55}
+
+
+def text_width(s, size, weight="normal"):
+    return len(s) * size * _CHAR.get(weight, 0.5)
+
+
+def wrap(s, width, size, weight="normal"):
+    words, rows, row = s.split(), [], ""
+    for word in words:
+        trial = f"{row} {word}".strip()
+        if row and text_width(trial, size, weight) > width:
+            rows.append(row)
+            row = word
+        else:
+            row = trial
+    if row:
+        rows.append(row)
+    return rows
+
+
+class Svg:
+    def __init__(self, width, height, title, desc):
+        self.w, self.h = width, height
+        self.title, self.desc = title, desc
+        self.parts = []
+
+    def add(self, s):
+        self.parts.append(s)
+
+    def rect(self, x, y, w, h, fill, stroke="none", rx=12, sw=1.5, dash=None):
+        d = f' stroke-dasharray="{dash}"' if dash else ""
+        self.add(
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" '
+            f'fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{d}/>'
+        )
+
+    def text(self, x, y, s, size=15, weight="normal", fill=INK, anchor="start", mono=False):
+        ff = " font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\"" if mono else ""
+        self.add(
+            f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" '
+            f'fill="{fill}" text-anchor="{anchor}"{ff}>{escape(s)}</text>'
+        )
+
+    def para(self, x, y, s, width, size=13.5, fill=MUTED, gap=None, weight="normal", anchor="start"):
+        gap = gap or round(size * 1.42)
+        rows = wrap(s, width, size, weight)
+        for i, row in enumerate(rows):
+            self.text(x, y + i * gap, row, size=size, fill=fill, weight=weight, anchor=anchor)
+        return y + gap * len(rows)
+
+    def box(self, x, y, w, h, color, title, body, size=13.5, pad=18):
+        self.rect(x, y, w, h, color["fill"], color["stroke"], rx=14, sw=1.6)
+        self.text(x + pad, y + 30, title, size=16, weight="700", fill=color["label"])
+        return self.para(x + pad, y + 54, body, w - pad * 2, size=size, fill=INK)
+
+    def badge(self, x, y, label, color, size=12.5, anchor="start"):
+        w = round(len(label) * size * 0.58 + 20)
+        left = x - w if anchor == "end" else x
+        self.rect(left, y, w, size + 12, color["fill"], color["stroke"], rx=(size + 12) / 2, sw=1.2)
+        self.text(
+            left + w / 2,
+            y + (size + 12) / 2 + size * 0.35,
+            label,
+            size=size,
+            weight="600",
+            fill=color["label"],
+            anchor="middle",
+        )
+        return w
+
+    def number(self, cx, cy, n, color, r=13):
+        self.add(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{color}"/>')
+        self.text(cx, cy + 5, str(n), size=13.5, weight="700", fill="#FFFFFF", anchor="middle")
+
+    def arrow(self, x1, y1, x2, y2, color=LINE, dash=None, width=2):
+        d = f' stroke-dasharray="{dash}"' if dash else ""
+        self.add(
+            f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" '
+            f'stroke-width="{width}"{d} marker-end="url(#arrow)"/>'
+        )
+
+    def path(self, d, color=LINE, dash=None, width=2):
+        da = f' stroke-dasharray="{dash}"' if dash else ""
+        self.add(
+            f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}"{da} marker-end="url(#arrow)"/>'
+        )
+
+    def header(self, title, subtitle):
+        self.text(40, 54, title, size=27, weight="700")
+        self.text(40, 84, subtitle, size=16.5, fill=MUTED)
+
+    def render(self):
+        head = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" '
+            f'viewBox="0 0 {self.w} {self.h}" role="img" aria-labelledby="t d" '
+            f'font-family="{FONT}">\n'
+            f'<title id="t">{escape(self.title)}</title>\n<desc id="d">{escape(self.desc)}</desc>\n'
+            '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" '
+            f'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{LINE}"/></marker></defs>\n'
+            f'<rect x="0.5" y="0.5" width="{self.w - 1}" height="{self.h - 1}" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>\n'
+        )
+        return head + "\n".join(self.parts) + "\n</svg>\n"
+
+
+def system_architecture():
+    s = Svg(
+        1200,
+        780,
+        "Bloem + Infinidysk complete system architecture",
+        "Complete deployment architecture showing Bloem Server with the bloem.storage.infinidysk plugin talking "
+        "directly to Infinidysk over HTTP for metadata and byte ranges, with optional Arr/harvester symlink "
+        "organization and rsync mirroring, and zero rclone or FUSE mounts on the Bloem reader host.",
+    )
+    s.header(
+        "Complete system architecture",
+        "Bloem reads directly from Infinidysk over HTTP; no rclone or FUSE mount runs on the Bloem reader host.",
+    )
+    o, v, e, sk, a, g = (
+        PALETTE["orange"],
+        PALETTE["violet"],
+        PALETTE["emerald"],
+        PALETTE["sky"],
+        PALETTE["amber"],
+        PALETTE["grey"],
+    )
+
+    # Top-left: Bloem Reader Host
+    s.rect(40, 114, 520, 412, o["fill"], o["stroke"], rx=16, sw=1.8)
+    s.text(62, 146, "Bloem Reader Host (zero FUSE / zero rclone)", size=17, weight="700", fill=o["label"])
+    s.box(
+        62,
+        164,
+        476,
+        118,
+        PALETTE["indigo"],
+        "Bloem Server (silo-server)",
+        "Catalog, playback preflight, fallback hiding, scan scheduler, transcode node relay. "
+        "Verifies plugin binary against BLOEM_NATIVE_STORAGE_APPROVALS before launch.",
+        size=13,
+    )
+    s.arrow(300, 284, 300, 314)
+    s.text(312, 304, "gRPC StorageProvider (128 KiB chunks)", size=12.5, weight="600", fill=MUTED)
+    s.box(
+        62,
+        318,
+        476,
+        114,
+        v,
+        "bloem.storage.infinidysk plugin subprocess",
+        "Pooled HTTP client (max_concurrent_reads semaphore). Direct API mode (/content) or local symlink-tree "
+        "mode (os.Readlink -> /.ids/<shard>/<uuid> + singleflight index cache).",
+        size=13,
+    )
+    s.rect(62, 448, 476, 58, "#FFFFFF", o["stroke"], rx=10, sw=1.2, dash="5 3")
+    s.text(80, 473, "Optional ro bind: /mnt/fallback/library (symlinks only, never dereferenced)", size=13, weight="600", fill=INK)
+    s.text(80, 494, "Target strings like /mnt/fallback/dav/.ids/a/b/c/d/e/<uuid> parsed as text", size=12, fill=MUTED)
+
+    # Top-right: Infinidysk Host
+    s.rect(640, 114, 520, 412, sk["fill"], sk["stroke"], rx=16, sw=1.8)
+    s.text(662, 146, "Infinidysk Host (port 3000, firewall allow-listed)", size=17, weight="700", fill=sk["label"])
+    s.box(
+        662,
+        164,
+        476,
+        122,
+        e,
+        "Infinidysk v2 (MOUNT__FUSE=false)",
+        "JSON Explorer API: GET /api/v1/files & /api/v1/files/{id} (X-Api-Key). "
+        "Content-addressed Range endpoint: GET /.ids/<5-level-shard>/<uuid> (WebDAV Basic auth).",
+        size=13,
+    )
+    s.arrow(900, 288, 900, 318)
+    s.box(
+        662,
+        322,
+        228,
+        104,
+        a,
+        "RAM & NVMe disk cache",
+        "Read-ahead + hot segment cache (e.g. 4 GiB RAM, 120 GiB NVMe) absorbs seeks & probes.",
+        size=12.5,
+    )
+    s.box(
+        910,
+        322,
+        228,
+        104,
+        g,
+        "Usenet NNTP providers",
+        "Backbone + fill servers fetched on cache miss; verified by Infinidysk health checks.",
+        size=12.5,
+    )
+    s.arrow(892, 374, 908, 374)
+    s.rect(662, 448, 476, 58, "#FFFFFF", sk["stroke"], rx=10, sw=1.2)
+    s.text(680, 473, "Optional writer stack (same host or storage host): Sonarr / Radarr / Harvester", size=13, weight="600", fill=INK)
+    s.text(680, 494, "Uses rw WebDAV mount only for Arr completed-symlink moves -> writes /mnt/fallback/library", size=12, fill=MUTED)
+
+    # Network arrows between Bloem and Infinidysk
+    s.arrow(540, 358, 658, 214, color=v["stroke"], width=2.2)
+    s.text(598, 250, "GET /api/v1/files", size=12.5, weight="600", fill=v["label"], anchor="middle")
+    s.text(598, 267, "(X-Api-Key)", size=11.5, fill=MUTED, anchor="middle")
+
+    s.arrow(540, 392, 658, 250, color=sk["stroke"], width=2.2)
+    s.text(602, 336, "HTTP Range GET", size=12.5, weight="600", fill=sk["label"], anchor="middle")
+    s.text(602, 353, "/.ids/<shard>/<uuid>", size=11.5, fill=MUTED, anchor="middle")
+
+    # Symlink mirror arrow bottom
+    s.arrow(660, 478, 542, 478, color=LINE, dash="6 4", width=1.8)
+    s.text(601, 468, "rsync symlinks", size=12, weight="600", fill=SOFT, anchor="middle")
+
+    # Bottom row: Viewers & Health Drill
+    s.box(
+        40,
+        556,
+        520,
+        110,
+        e,
+        "Viewers (Web, Apple, Android, Jellyfin) & Transcode Nodes",
+        "Direct Play or HLS transcode reads bytes via Bloem Server -> gRPC -> Infinidysk HTTP Range. "
+        "Fallback copies stay hidden while primary disk storage is healthy.",
+        size=13,
+    )
+    s.arrow(300, 554, 300, 528)
+    s.box(
+        640,
+        556,
+        520,
+        110,
+        PALETTE["teal"],
+        "Weekly Read Drill & Monitoring (no FUSE)",
+        "Host drill reads random symlinks directly from Infinidysk HTTP /.ids/ (head + middle Range GETs) "
+        "and pushes TTFB & throughput gauges to Prometheus.",
+        size=13,
+    )
+    s.arrow(900, 554, 900, 528)
+
+    s.rect(40, 690, 1120, 62, "#F8FAFC", "#CBD5E1", rx=12, sw=1.2)
+    s.text(
+        600,
+        718,
+        "Why no FUSE on reader hosts: eliminates stale FUSE mounts, double buffering, rclone VFS overhead, and kernel D-state hangs.",
+        size=13.5,
+        weight="600",
+        fill=INK,
+        anchor="middle",
+    )
+    s.text(
+        600,
+        739,
+        "Every read is bounded by context timeouts, max_concurrent_reads, and Content-Range size verification.",
+        size=12.5,
+        fill=MUTED,
+        anchor="middle",
+    )
+    return s
+
+
+def two_modes():
+    s = Svg(
+        1200,
+        620,
+        "Direct API mode vs Symlink-tree mode",
+        "Side-by-side comparison of the two directory-layout modes supported by bloem.storage.infinidysk: "
+        "Direct API mode browsing /content inside Infinidysk, and Symlink-tree mode walking local symlinks "
+        "whose targets resolve to Infinidysk /.ids/ endpoints.",
+    )
+    s.header(
+        "Two layout modes in one binary",
+        "Pick Direct API mode for standalone Infinidysk folders, or Symlink-tree mode for Arr / harvester libraries.",
+    )
+    v, sk, e, a = PALETTE["violet"], PALETTE["sky"], PALETTE["emerald"], PALETTE["amber"]
+
+    # Mode 1
+    s.rect(40, 116, 540, 464, sk["fill"], sk["stroke"], rx=16, sw=1.8)
+    s.badge(62, 134, "MODE 1", sk)
+    s.text(146, 154, "Direct API mode (library_root empty)", size=18, weight="700", fill=INK)
+    s.para(
+        62,
+        180,
+        "Best when Infinidysk itself holds your organized /content folders and no local Arr symlink tree exists.",
+        496,
+        size=13.5,
+    )
+    steps1 = [
+        ("Listing", "Paginates GET /api/v1/files?path=<dir> on Infinidysk with X-Api-Key."),
+        ("Identity", "Entry ID is Infinidysk's item_id UUID; Revision is size:<bytes>."),
+        ("Byte reads", "HTTP Range GET /.ids/<5-level-shard>/<uuid> with Basic auth."),
+        ("Permissions", "Can be configured by platform admins; no host paths needed."),
+    ]
+    y = 242
+    for title, desc in steps1:
+        s.rect(62, y, 496, 72, "#FFFFFF", sk["stroke"], rx=10, sw=1.2)
+        s.text(80, y + 25, title, size=14.5, weight="700", fill=sk["label"])
+        s.para(80, y + 46, desc, 460, size=13, fill=INK)
+        y += 82
+
+    # Mode 2
+    s.rect(620, 116, 540, 464, v["fill"], v["stroke"], rx=16, sw=1.8)
+    s.badge(642, 134, "MODE 2", v)
+    s.text(726, 154, "Symlink-tree mode (library_root set)", size=18, weight="700", fill=INK)
+    s.para(
+        642,
+        180,
+        "Best for Sonarr, Radarr, or fallback harvesters that arrange symlinks into clean show/movie folders.",
+        496,
+        size=13.5,
+    )
+    steps2 = [
+        ("Listing", "Walks local directory tree; calls os.Readlink() without ever stat'ing or mounting targets."),
+        ("Metadata", "Extracts UUID from <link_target_prefix>/.ids/... and looks up size/mtime in singleflight-cached JSON index."),
+        ("Byte reads", "Identical direct HTTP Range GET /.ids/<5-level-shard>/<uuid> with Basic auth."),
+        ("Permissions", "library_root & link_target_prefix are platform-admin-only settings; container needs ro bind of library_root."),
+    ]
+    y = 242
+    for title, desc in steps2:
+        s.rect(642, y, 496, 72, "#FFFFFF", v["stroke"], rx=10, sw=1.2)
+        s.text(660, y + 25, title, size=14.5, weight="700", fill=v["label"])
+        s.para(660, y + 46, desc, 460, size=13, fill=INK)
+        y += 82
+
+    return s
+
+
+def scan_and_mirror_flow():
+    s = Svg(
+        1200,
+        740,
+        "Library scan and zero-read mirroring flow",
+        "Detailed flow of a Bloem library scan over a native Infinidysk fallback root: local symlink walk, "
+        "singleflight metadata index refresh, branching between zero-read MirrorStorageVideo when mirrors_prefix "
+        "matches an existing primary and bounded HTTP Range ffprobe for substitutes or unmirrored files.",
+    )
+    s.header(
+        "Scan & zero-read mirroring flow",
+        "Mirrored fallback copies catalog in seconds with 0 Usenet bytes read; substitutes probe once over Range GETs.",
+    )
+    o, v, e, a, sk, g = (
+        PALETTE["orange"],
+        PALETTE["violet"],
+        PALETTE["emerald"],
+        PALETTE["amber"],
+        PALETTE["sky"],
+        PALETTE["grey"],
+    )
+
+    # Top horizontal pipeline (steps 1-3)
+    top = [
+        (o, "1. Scan starts", "Bloem ModeLibrary scan finishes filesystem roots, then opens each native location in library_storage_locations."),
+        (v, "2. Plugin List()", "Walks local symlink tree (os.Readlink) and resolves UUID sizes/mtimes from singleflight-cached /api/v1/files index (index_ttl_seconds)."),
+        (sk, "3. Mirror check", "If location.FallbackScoped and mirrors_prefix is set, MirrorOfLogicalPath maps <rel> to primary disk path."),
+    ]
+    x = 40
+    for i, (c, title, body) in enumerate(top):
+        s.box(x, 118, 350, 148, c, title, body, size=13)
+        if i < 2:
+            s.arrow(x + 352, 192, x + 382, 192)
+        x += 385
+
+    # Decision arrows down from box 3
+    s.path("M 985 268 L 985 304 L 310 304 L 310 340", color=e["stroke"], width=2.2)
+    s.text(460, 296, "Primary exists in same library, fully probed, size within 1%", size=13, weight="700", fill=e["label"])
+
+    s.path("M 985 268 L 985 304 L 890 304 L 890 340", color=a["stroke"], width=2.2)
+    s.text(900, 326, "No mirrors_prefix / substitute / filename differs", size=12.5, weight="700", fill=a["label"])
+
+    # Branch A: Mirrored zero-read
+    s.rect(40, 344, 540, 224, e["fill"], e["stroke"], rx=16, sw=1.8)
+    s.badge(62, 362, "ZERO-READ MIRROR PATH", e)
+    s.text(62, 412, "Scanner.MirrorStorageVideo -> probe_source='mirror'", size=16, weight="700", fill=INK)
+    s.para(
+        62,
+        438,
+        "Copies streams, codecs, duration, chapters, content_id and episode_id directly from the primary row. "
+        "Zero HTTP Range GETs, zero Usenet bytes fetched, no ffprobe process spawned.",
+        496,
+        size=13.5,
+    )
+    s.rect(62, 514, 496, 36, "#FFFFFF", e["stroke"], rx=8, sw=1.2)
+    s.text(80, 537, "Catalog key: bloem-storage:<location_id>/<sha256>   |   probe_source = mirror", size=12.5, weight="600", fill=e["label"], mono=True)
+
+    # Branch B: Storage probe
+    s.rect(620, 344, 540, 224, a["fill"], a["stroke"], rx=16, sw=1.8)
+    s.badge(642, 362, "BOUNDED PROBE PATH", a)
+    s.text(642, 412, "Native ffprobe via HTTP Range -> probe_source='storage'", size=16, weight="700", fill=INK)
+    s.para(
+        642,
+        438,
+        "Bloem's ScanReader fetches only the container header & track metadata over gRPC Read -> HTTP Range GET "
+        "/.ids/<shard>/<uuid>, then matches to content_id + episode_id. Duration packet scan is skipped.",
+        496,
+        size=13.5,
+    )
+    s.rect(642, 514, 496, 36, "#FFFFFF", a["stroke"], rx=8, sw=1.2)
+    s.text(660, 537, "Catalog key: bloem-storage:<location_id>/<sha256>   |   probe_source = storage", size=12.5, weight="600", fill=a["label"], mono=True)
+
+    # Converge to bottom box
+    s.path("M 310 570 L 310 604 L 580 604 L 580 622", color=LINE, width=2)
+    s.path("M 890 570 L 890 604 L 620 604 L 620 622", color=LINE, width=2)
+
+    s.box(
+        40,
+        626,
+        1120,
+        88,
+        g,
+        "4. Published to bloem_storage_file_refs & media_files (hidden while primary is healthy)",
+        "Fallback-scoped files are excluded from viewer version lists, counts, trickplay, chapter thumbnails, intro/credits "
+        "detection and subtitle prefetch until primary storage enters trouble. Subsequent scans skip unchanged entries completely.",
+        size=13,
+    )
+    return s
+
+
+def playback_read_flow():
+    s = Svg(
+        1200,
+        670,
+        "Playback and direct HTTP Range byte-read flow",
+        "End-to-end byte read flow from viewer playback start through Bloem authorization, plugin gRPC Read, "
+        "concurrency semaphore, HTTP Range GET to Infinidysk /.ids/, Content-Range size verification, and "
+        "128 KiB streaming back to Direct Play or a Transcode Node.",
+    )
+    s.header(
+        "Playback & HTTP Range read flow",
+        "Revision-pinned 128 KiB streaming with zero local disk staging and strict Content-Range verification.",
+    )
+    o, v, sk, e, a, r = (
+        PALETTE["orange"],
+        PALETTE["violet"],
+        PALETTE["sky"],
+        PALETTE["emerald"],
+        PALETTE["amber"],
+        PALETTE["red"],
+    )
+
+    # Row 1: Request path (left -> right)
+    row1 = [
+        (PALETTE["indigo"], "1. Viewer request", "Direct Play, Direct Download, or Transcode Node requests byte range [offset, length] for file_id."),
+        (o, "2. Bloem auth & resolve", "Checks viewer access, source enabled state, and fallback preflight; resolves bloem_storage_file_refs (entry_id + revision)."),
+        (v, "3. gRPC Read()", "Acquires plugin readSem slot (max_concurrent_reads, default 64); maps UUID -> /.ids/a/b/c/d/e/<uuid>."),
+        (sk, "4. Infinidysk HTTP", "Issues pooled HTTP Range: bytes=start-end with Basic auth; same-origin redirect guard; no proxy leaks."),
+    ]
+    x = 40
+    for i, (c, title, body) in enumerate(row1):
+        s.box(x, 120, 260, 178, c, title, body, size=13)
+        if i < 3:
+            s.arrow(x + 262, 209, x + 284, 209)
+        x += 286
+
+    # Down arrow from 4 to 5
+    s.arrow(1028, 300, 1028, 344)
+
+    # Row 2: Response verification & streaming (right -> left)
+    s.box(
+        760,
+        348,
+        400,
+        166,
+        a,
+        "5. Content-Range pin check",
+        "Verifies HTTP 206 Content-Range total size matches pinned revision (size:<bytes>). "
+        "A mismatch returns FailedPrecondition (revision_conflict) instead of mixing old and new bytes.",
+        size=13,
+    )
+    s.arrow(758, 431, 718, 431)
+    s.box(
+        396,
+        348,
+        320,
+        166,
+        v,
+        "6. Chunked gRPC stream",
+        "Streams response body in <=128 KiB ReadChunk frames directly from the HTTP socket with bounded "
+        "response-header timeout (30 s). Releases readSem on EOF or cancel.",
+        size=13,
+    )
+    s.arrow(394, 431, 354, 431)
+    s.box(
+        40,
+        348,
+        312,
+        166,
+        e,
+        "7. Client delivery",
+        "Bloem serves HTTP 206 directly to the player (Direct Play / Download) or feeds ffmpeg on a "
+        "Transcode Node for live HLS remux/transcode.",
+        size=13,
+    )
+
+    # Error handling strip at bottom
+    s.rect(40, 544, 1120, 94, r["fill"], r["stroke"], rx=14, sw=1.4)
+    s.text(62, 574, "Typed error mapping (no raw upstream leakage)", size=15.5, weight="700", fill=r["label"])
+    s.para(
+        62,
+        598,
+        "HTTP 401/403 -> PermissionDenied  |  HTTP 404 -> NotFound  |  Size/Content-Range drift -> FailedPrecondition  |  "
+        "HTTP 5xx / timeout / connection reset -> Unavailable (triggers Bloem retry without marking files missing).",
+        1076,
+        size=13,
+        fill=INK,
+    )
+    return s
+
+
+def setup_pipeline():
+    s = Svg(
+        1200,
+        680,
+        "Complete system setup roadmap",
+        "Six-step end-to-end setup guide for running Infinidysk with Bloem Server: Infinidysk and firewall, "
+        "optional Arr/harvester symlink tree and rsync mirror, approval pin and bind mounts, source install, "
+        "library or fallback_roots wiring, and live verification.",
+    )
+    s.header(
+        "Complete system setup roadmap",
+        "Six ordered steps from a fresh Infinidysk instance to verified native streaming and automatic failover.",
+    )
+    sk, v, o, ind, e, t = (
+        PALETTE["sky"],
+        PALETTE["violet"],
+        PALETTE["orange"],
+        PALETTE["indigo"],
+        PALETTE["emerald"],
+        PALETTE["teal"],
+    )
+    steps = [
+        (
+            sk,
+            "Deploy Infinidysk & firewall",
+            "Run Infinidysk v2 with MOUNT__FUSE=false, RAM/NVMe caches, API key & WebDAV creds. "
+            "Allow-list only Bloem server IPs (and host drill IP) to port 3000.",
+        ),
+        (
+            v,
+            "Symlink tree (optional)",
+            "If using Mode 2, configure Sonarr/Radarr or harvester to write /.ids/ symlinks into "
+            "/mnt/fallback/library; rsync symlinks to reader hosts and ro-bind into Bloem.",
+        ),
+        (
+            o,
+            "Pin release checksum",
+            "Add the exact plugin-linux-<arch> SHA-256 entry to native-storage-approvals.json "
+            "(0400 root:root) on every Bloem node and restart silo-server.",
+        ),
+        (
+            ind,
+            "Install native source(s)",
+            "POST /api/bloem/v2/admin/platform/native-storage/catalog/installations. Use separate sources "
+            "when one library needs both mirrored and substitute fallback roots.",
+        ),
+        (
+            t,
+            "Attach library or fallback",
+            "Attach as a normal library location OR add source_key entries (with/without mirrors_prefix) "
+            "to bloem.fallback_roots, then trigger a Library scan.",
+        ),
+        (
+            e,
+            "Verify & retire FUSE",
+            "Confirm /browse HTTP 200, scan complete, probe_source=mirror/storage, hiding on healthy "
+            "primary, HTTP 206 MKV read, and HTTP health drill; disable reader FUSE.",
+        ),
+    ]
+
+    # 2 rows x 3 columns
+    cw, ch, gx, gy = 350, 224, 35, 36
+    for i, (c, title, body) in enumerate(steps):
+        col = i % 3
+        row = i // 3
+        x = 40 + col * (cw + gx)
+        y = 122 + row * (ch + gy)
+        s.rect(x, y, cw, ch, c["fill"], c["stroke"], rx=14, sw=1.6)
+        s.number(x + 26, y + 28, i + 1, c["stroke"])
+        s.text(x + 50, y + 34, title, size=16, weight="700", fill=c["label"])
+        s.para(x + 18, y + 66, body, cw - 36, size=13.5, fill=INK, gap=20)
+        if col < 2:
+            s.arrow(x + cw + 3, y + ch / 2, x + cw + gx - 3, y + ch / 2)
+    # Connector from step 3 to step 4
+    s.path("M 985 348 L 985 364 L 215 364 L 215 380", color=LINE, width=2)
+
+    s.rect(40, 622, 1120, 36, "#F8FAFC", "#CBD5E1", rx=8, sw=1.1)
+    s.text(
+        600,
+        645,
+        "Full copy-paste commands, JSON payloads and verification queries: see docs/setup-guide.md",
+        size=13,
+        weight="600",
+        fill=MUTED,
+        anchor="middle",
+    )
+    return s
+
+
+DIAGRAMS = [
+    ("system-architecture", system_architecture),
+    ("two-modes", two_modes),
+    ("scan-and-mirror-flow", scan_and_mirror_flow),
+    ("playback-read-flow", playback_read_flow),
+    ("setup-pipeline", setup_pipeline),
+]
+
+
+def main(argv):
+    check = "--check" in argv
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out_dir = os.path.join(root, "docs", "images")
+    os.makedirs(out_dir, exist_ok=True)
+    stale = []
+    for name, fn in DIAGRAMS:
+        path = os.path.join(out_dir, f"{name}.svg")
+        svg = fn().render()
+        if check:
+            current = open(path).read() if os.path.exists(path) else None
+            if current != svg:
+                stale.append(os.path.relpath(path, root))
+            continue
+        with open(path, "w") as fh:
+            fh.write(svg)
+        print(os.path.relpath(path, root))
+    if stale:
+        sys.exit("out of date, run python3 scripts/draw-diagrams.py:\n  " + "\n  ".join(stale))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

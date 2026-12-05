@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680" role="img" aria-labelledby="t d" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title id="t">Complete system setup roadmap</title>
+<desc id="d">Six-step end-to-end setup guide for running Infinidysk with Bloem Server: Infinidysk and firewall, optional Arr/harvester symlink tree and rsync mirror, approval pin and bind mounts, source install, library or fallback_roots wiring, and live verification.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9CA3AF"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="679" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Complete system setup roadmap</text>
+<text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Six ordered steps from a fresh Infinidysk instance to verified native streaming and automatic failover.</text>
+<rect x="40" y="122" width="350" height="224" rx="14" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.6"/>
+<circle cx="66" cy="150" r="13" fill="#0EA5E9"/>
+<text x="66" y="155" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="90" y="156" font-size="16" font-weight="700" fill="#0369A1" text-anchor="start">Deploy Infinidysk &amp; firewall</text>
+<text x="58" y="188" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Run Infinidysk v2 with MOUNT__FUSE=false,</text>
+<text x="58" y="208" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">RAM/NVMe caches, API key &amp; WebDAV creds.</text>
+<text x="58" y="228" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Allow-list only Bloem server IPs (and host</text>
+<text x="58" y="248" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">drill IP) to port 3000.</text>
+<line x1="393" y1="234.0" x2="422" y2="234.0" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="425" y="122" width="350" height="224" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
+<circle cx="451" cy="150" r="13" fill="#8B5CF6"/>
+<text x="451" y="155" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="475" y="156" font-size="16" font-weight="700" fill="#6D28D9" text-anchor="start">Symlink tree (optional)</text>
+<text x="443" y="188" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">If using Mode 2, configure Sonarr/Radarr or</text>
+<text x="443" y="208" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">harvester to write /.ids/ symlinks into</text>
+<text x="443" y="228" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">/mnt/fallback/library; rsync symlinks to</text>
+<text x="443" y="248" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">reader hosts and ro-bind into Bloem.</text>
+<line x1="778" y1="234.0" x2="807" y2="234.0" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="810" y="122" width="350" height="224" rx="14" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.6"/>
+<circle cx="836" cy="150" r="13" fill="#FA6400"/>
+<text x="836" y="155" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="860" y="156" font-size="16" font-weight="700" fill="#C2410C" text-anchor="start">Pin release checksum</text>
+<text x="828" y="188" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Add the exact plugin-linux-&lt;arch&gt; SHA-256</text>
+<text x="828" y="208" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">entry to native-storage-approvals.json (0400</text>
+<text x="828" y="228" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">root:root) on every Bloem node and restart</text>
+<text x="828" y="248" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">silo-server.</text>
+<rect x="40" y="382" width="350" height="224" rx="14" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.6"/>
+<circle cx="66" cy="410" r="13" fill="#6366F1"/>
+<text x="66" y="415" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="90" y="416" font-size="16" font-weight="700" fill="#4338CA" text-anchor="start">Install native source(s)</text>
+<text x="58" y="448" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">POST</text>
+<text x="58" y="468" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">/api/bloem/v2/admin/platform/native-storage/catalog/installations.</text>
+<text x="58" y="488" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Use separate sources when one library needs</text>
+<text x="58" y="508" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">both mirrored and substitute fallback roots.</text>
+<line x1="393" y1="494.0" x2="422" y2="494.0" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="425" y="382" width="350" height="224" rx="14" fill="#F0FDFA" stroke="#14B8A6" stroke-width="1.6"/>
+<circle cx="451" cy="410" r="13" fill="#14B8A6"/>
+<text x="451" y="415" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="475" y="416" font-size="16" font-weight="700" fill="#0F766E" text-anchor="start">Attach library or fallback</text>
+<text x="443" y="448" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Attach as a normal library location OR add</text>
+<text x="443" y="468" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">source_key entries (with/without</text>
+<text x="443" y="488" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">mirrors_prefix) to bloem.fallback_roots, then</text>
+<text x="443" y="508" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">trigger a Library scan.</text>
+<line x1="778" y1="494.0" x2="807" y2="494.0" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="810" y="382" width="350" height="224" rx="14" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
+<circle cx="836" cy="410" r="13" fill="#10B981"/>
+<text x="836" y="415" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="860" y="416" font-size="16" font-weight="700" fill="#047857" text-anchor="start">Verify &amp; retire FUSE</text>
+<text x="828" y="448" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Confirm /browse HTTP 200, scan complete,</text>
+<text x="828" y="468" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">probe_source=mirror/storage, hiding on healthy</text>
+<text x="828" y="488" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">primary, HTTP 206 MKV read, and HTTP health</text>
+<text x="828" y="508" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">drill; disable reader FUSE.</text>
+<path d="M 985 348 L 985 364 L 215 364 L 215 380" fill="none" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="40" y="622" width="1120" height="36" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1"/>
+<text x="600" y="645" font-size="13" font-weight="600" fill="#4B5563" text-anchor="middle">Full copy-paste commands, JSON payloads and verification queries: see docs/setup-guide.md</text>
+</svg>

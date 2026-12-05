@@ -1,43 +1,62 @@
 # Bloem Storage: Infinidysk
 
-Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://github.com/Bloem-Studios/bloem-server) that reads media directly from an [Infinidysk](https://github.com/infinidysk/infinidysk-next) Usenet streaming server over HTTP, removing rclone and FUSE from the read path.
+> [!CAUTION]
+> **Offered without support.** The Infinidysk storage plugin is provided as-is under the GNU AGPL v3, with no support of any kind. Issues are turned off, questions go unanswered, and pull requests are not accepted. You are free to fork it under the AGPL v3.
 
-Offered under the GNU AGPL v3 ([LICENSE](LICENSE)) without support.
+Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://github.com/Bloem-Studios/bloem-server) (`plugin_id`: `bloem.storage.infinidysk`) that reads media directly from an [Infinidysk](https://github.com/infinidysk/infinidysk-next) Usenet streaming server over HTTP, removing rclone and FUSE from the read path.
 
-## How it works
+![Complete system architecture](docs/images/system-architecture.svg)
 
-The plugin talks directly to Infinidysk over a connection-pooled HTTP client:
+## Documentation
 
-- **Metadata and directory listing:** uses Infinidysk's JSON explorer API (`GET /api/v1/files`, `GET /api/v1/files/{id}`) with `X-Api-Key`.
-- **Byte reads (`Read`):** issues exact HTTP `Range` requests straight to Infinidysk's immutable content-addressed `/.ids/<shard>/<uuid>` endpoints using WebDAV Basic auth, streaming 128 KiB gRPC chunks with `Content-Range` size verification (`revision_pinned_reads: true`).
+- **[Complete System Setup Guide](docs/setup-guide.md)** — step-by-step setup for Infinidysk, firewall rules, Direct API & Symlink-tree modes, approval pinning, `bloem.fallback_roots`, live verification, performance tuning, and troubleshooting.
+- **[Architecture & Protocol Flows](docs/flows.md)** — detailed system topology, scan & zero-read mirroring flow, revision-pinned HTTP `Range` read flow, error mapping, and security boundaries (with SVG diagrams).
 
-Two directory-layout modes are supported in the same binary:
+## What it does (and does not do)
 
-1. **Direct API mode** (`library_root` empty): lists folders and files directly under `root_path` (default `/content`) inside Infinidysk.
-2. **Symlink-tree mode** (`library_root` set): lists organized movie and TV folders from a local directory tree of symlinks whose targets end in `/.ids/<5-level-shard>/<uuid>` (for example, a Sonarr, Radarr, or harvester symlink tree). Directory walks stay on local disk, file sizes come from Infinidysk's JSON file index (cached in memory with singleflight coalescing), and all byte reads go straight to Infinidysk over HTTP.
+- **Direct HTTP metadata & byte reads:** lists files via Infinidysk's JSON explorer API (`GET /api/v1/files`, `GET /api/v1/files/{id}` with `X-Api-Key`) and streams exact byte ranges straight from immutable content-addressed `/.ids/<5-level-shard>/<uuid>` endpoints using WebDAV Basic auth.
+- **No rclone or FUSE on reader hosts:** eliminates stale FUSE mounts, double buffering, VFS cache disk churn, and hung kernel lookups.
+- **Revision-pinned streaming:** every `Read` validates `Content-Range` total length against the scanned `size:<bytes>` revision before streaming 128 KiB gRPC chunks (`revision_pinned_reads: true`).
+- **Read-only & locked down:** never writes, deletes, or modifies Infinidysk data; refuses cross-origin redirects; rejects symlink traversal outside `link_target_prefix`; never logs or returns secrets.
+
+## Two directory-layout modes
+
+![Direct API mode vs Symlink-tree mode](docs/images/two-modes.svg)
+
+1. **Direct API mode** (`library_root` empty): browses folders and files directly under `root_path` (default `/content`) inside Infinidysk.
+2. **Symlink-tree mode** (`library_root` set): walks a local read-only directory tree of Sonarr, Radarr, or harvester symlinks via `os.Readlink()` (never dereferencing targets on disk), resolves file sizes/mtimes from a singleflight-cached Infinidysk JSON index, and fetches all media bytes directly over HTTP `Range` requests.
 
 ## Configuration (`connection`)
+
+The plugin defines one configuration object, `connection` ("Infinidysk storage connection"), in [manifest.json](manifest.json). Unknown fields are rejected.
 
 | Field | Required | Default | Description |
 | --- | --- | --- | --- |
 | `source_id` | no | `infinidysk` | Stable provider source ID (`^[A-Za-z0-9_-]{1,128}$`). |
-| `source_name` | no | `Infinidysk` | Display name shown in Bloem. |
-| `base_url` | yes | — | Origin URL of the Infinidysk server (no userinfo, query or fragment). |
-| `api_key` | yes | — | Infinidysk `X-Api-Key` for `/api/v1/files`. |
+| `source_name` | no | `Infinidysk` | Display name shown in Bloem (at most 256 bytes). |
+| `base_url` | yes | — | Origin URL of the Infinidysk server (no userinfo, path, query, or fragment). |
+| `api_key` | yes | — | Secret Infinidysk `X-Api-Key` for `/api/v1/files`. |
 | `webdav_user` | yes | — | WebDAV Basic auth username for `/.ids/` byte reads. |
-| `webdav_password` | yes | — | WebDAV Basic auth password. |
-| `root_path` | no | `/content` | Infinidysk directory to browse in direct mode. |
-| `library_root` | no | `""` | Optional local absolute path of an organized symlink tree. |
-| `link_target_prefix` | no | `/mnt/fallback/dav` | Required prefix before `/.ids/` on symlink targets in symlink-tree mode. |
+| `webdav_password` | yes | — | Secret WebDAV Basic auth password. |
+| `root_path` | no | `/content` | Infinidysk directory to browse in Direct API mode. |
+| `library_root` | no | `""` | Optional local absolute path of a symlink tree (platform-admin-only in Bloem). |
+| `link_target_prefix` | no | `/mnt/fallback/dav` | Required prefix before `/.ids/` on symlink targets in Symlink-tree mode (platform-admin-only). |
 | `media_kinds` | no | `["movie","series"]` | Supported library kinds (`movie`, `series`). |
-| `allow_insecure_http` | no | `false` | Allow plain `http://` for a trusted local network. |
+| `allow_insecure_http` | no | `false` | Allow plain `http://` on a trusted private network (credentials sent unencrypted). |
 | `max_concurrent_reads` | no | `64` | Maximum concurrent HTTP `Range` reads to Infinidysk (`1..512`). |
-| `index_ttl_seconds` | no | `30` | Metadata index cache lifetime in symlink-tree mode (`1..600`). |
+| `index_ttl_seconds` | no | `30` | Metadata index cache lifetime in Symlink-tree mode (`1..600`). |
 
-## Development
+## Build, test & diagrams
+
+Requires Go 1.26+ (`go.mod` specifies `go 1.26.0`). Dependencies use the public [Bloem plugin SDK](https://github.com/Bloem-Studios/bloem-plugin-sdk) (Apache-2.0).
 
 ```sh
 GOWORK=off go vet ./...
 GOWORK=off go test -race -count=1 ./...
 GOWORK=off go build ./cmd/bloem-storage-infinidysk
+python3 scripts/draw-diagrams.py --check
 ```
+
+## License
+
+GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).

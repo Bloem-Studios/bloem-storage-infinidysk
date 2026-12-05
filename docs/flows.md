@@ -1,0 +1,101 @@
+# Architecture & Protocol Flows
+
+This document describes every runtime flow between **Bloem Server**, the `bloem.storage.infinidysk` plugin subprocess, **Infinidysk**, and optional **Arr / harvester** symlink producers.
+
+For step-by-step installation and configuration, see the [Complete Setup Guide](setup-guide.md).
+
+---
+
+## 1. Complete System Topology
+
+![Complete system architecture](images/system-architecture.svg)
+
+### Component roles
+
+| Component | Runs on | Responsibility |
+| --- | --- | --- |
+| **Bloem Server (`silo-server`)** | Reader host(s) | Library catalog, viewer authorization, playback preflight, fallback hiding, scan orchestration, transcode relay. |
+| **`bloem.storage.infinidysk`** | Subprocess of Bloem Server | Implements `bloem.plugin.v1.StorageProvider` (`Describe`, `List`, `Stat`, `Read`). Talks directly to Infinidysk over pooled HTTP. |
+| **Infinidysk v2 (`MOUNT__FUSE=false`)** | Infinidysk host (`:3000`) | Exposes JSON explorer API (`/api/v1/files`) and immutable content-addressed byte endpoints (`/.ids/<5-level-shard>/<uuid>`), backed by RAM + NVMe caches and Usenet NNTP providers. |
+| **Arr / Harvester stack (optional)** | Writer host | Organizes completed Usenet imports into clean show/movie folders of symlinks pointing to `<link_target_prefix>/.ids/<shard>/<uuid>`. Uses a read-write WebDAV mount only for Arr move/delete semantics. |
+| **Symlink mirror (optional)** | Reader host(s) | Periodically `rsync`s the tiny symlink tree (`/mnt/fallback/library`) from the writer host to reader hosts and bind-mounts it read-only into Bloem. **No FUSE mount exists on reader hosts.** |
+
+---
+
+## 2. Two Directory-Layout Modes
+
+![Direct API mode vs Symlink-tree mode](images/two-modes.svg)
+
+The plugin chooses its listing strategy from a single configuration field: `library_root`.
+
+### Mode 1: Direct API mode (`library_root` empty)
+
+1. `Describe()` verifies connectivity to Infinidysk (`GET /api/v1/files`) and reports `root_entry_id = "root"`, `revision_pinned_reads = true`, and declared `media_kinds`.
+2. `List(parent_id, page_token)` queries `GET /api/v1/files?path=<dir>&limit=1000&offset=<n>` with `X-Api-Key`, translating directories and media files into `StorageEntry` rows.
+3. Each file's `entry_id` is its Infinidysk `item_id` UUID, and its `revision` is `size:<bytes>`.
+4. `Stat(entry_id)` queries `GET /api/v1/files/{id}` (or refreshes the entry) and returns current size, mtime, and revision.
+
+### Mode 2: Symlink-tree mode (`library_root` set)
+
+1. `List(parent_id)` walks the local directory under `library_root` using `os.ReadDir` and `os.Readlink` **only** — it never calls `os.Stat` on symlink targets, so a missing or unmounted `/mnt/fallback/dav` causes zero errors or hangs.
+2. Each symlink target is validated against `<link_target_prefix>/.ids/<c0>/<c1>/<c2>/<c3>/<c4>/<uuid>`:
+   - Targets outside `link_target_prefix`, containing `..` traversal, or missing a valid 5-level hex shard + UUID are skipped safely.
+   - Regular files inside `library_root` are ignored; only valid Infinidysk symlinks are exposed.
+3. File sizes and timestamps come from an in-memory map (`map[uuid]APIFileEntry`) populated from `GET /api/v1/files` (up to `maxIndexPages = 200`, `1,000` entries per page = 200,000 items) and cached for `index_ttl_seconds` (default `30` s). Concurrent `List`/`Stat` callers coalesce onto a single in-flight refresh via singleflight coordination.
+4. `entry_id` is `"file:" + <uuid>` (or deterministic directory key `"dir:" + <rel_path>`), while byte reads always resolve to the exact sharded URL `/.ids/<c0>/<c1>/<c2>/<c3>/<c4>/<uuid>`.
+
+---
+
+## 3. Scan & Zero-Read Mirroring Flow
+
+![Scan and zero-read mirroring flow](images/scan-and-mirror-flow.svg)
+
+When a Bloem library combines primary disk folders with native Infinidysk fallback roots (`bloem.fallback_roots`):
+
+1. **Filesystem scan runs first:** Bloem's `ModeLibrary` scan walks the library's primary filesystem paths (e.g. CephFS or NAS) so primary rows are fresh in `media_files`.
+2. **Native locations scan next:** For each row in `library_storage_locations`, Bloem retains tenancy authority (`resourcetenancy.RetainNativeResourcesTx`, propagating `FallbackScoped = true`) and streams pages from `StorageProvider.List()`.
+3. **Zero-read mirror branch (`mirrors_prefix` configured):**
+   - `fallbackroots.MirrorOfLogicalPath` rewrites the provider's logical path `<rel>` to `<mirrors_prefix>/<rel>`.
+   - `Scanner.MirrorStorageVideo` checks whether that primary path already exists in the same library, is not an extra, has a complete probe, and matches size within `1%`.
+   - On match, Bloem copies the primary's streams, codecs, duration, chapters, `content_id`, and `episode_id` straight into the fallback row (`probe_source = 'mirror'`). **Zero HTTP Range requests are sent to Infinidysk and zero Usenet bytes are fetched.**
+4. **Bounded probe branch (substitutes or unmatched filenames):**
+   - If the root has no `mirrors_prefix` (e.g. a substitute-release root) or the primary filename differs, Bloem's `ScanReader` runs bounded `ffprobe` over gRPC `Read()` -> HTTP `Range` GETs (`probe_source = 'storage'`), skipping the full-file duration packet scan.
+5. **Location-scoped publication & hiding:**
+   - Every fallback-scoped row is stored with catalog key `bloem-storage:<location_id>/<sha256>` in `media_files` and linked via `bloem_storage_file_refs`.
+   - `pathscope.DescendantRange("bloem-storage:<location_id>/")` hides the copy from viewer version lists, counts, badges, downloads, trickplay, chapter thumbnails, intro/credits analysis, and subtitle prefetch for as long as a healthy primary exists.
+
+---
+
+## 4. Playback & HTTP Range Byte-Read Flow
+
+![Playback and HTTP Range read flow](images/playback-read-flow.svg)
+
+1. **Authorization & preflight:** When a viewer starts Direct Play, Direct Download, or HLS transcoding, Bloem checks viewer permissions, verifies the source is enabled, and runs fallback preflight. If primary storage is in trouble or missing, Bloem transparently substitutes the matching `bloem-storage:<location_id>/<sha256>` file while preserving audio/subtitle selections and playback position.
+2. **Revision-pinned gRPC `Read`:** Bloem opens a `StorageProvider.Read` stream carrying `(entry_id, expected_revision="size:<bytes>", offset, length)`.
+3. **Concurrency bound:** The plugin acquires a slot from `readSem` (`max_concurrent_reads`, default `64`, bounds `1..512`). If the caller's context cancels while waiting, the call aborts immediately without leaking goroutines or sockets.
+4. **HTTP `Range` GET:** The plugin sends `GET <base_url>/.ids/<c0>/<c1>/<c2>/<c3>/<c4>/<uuid>` with:
+   - `Range: bytes=<offset>-<offset+length-1>`
+   - `Authorization: Basic <base64(webdav_user:webdav_password)>`
+   - Connection-pooled `http.Transport` (`MaxIdleConnsPerHost: 128`, `IdleConnTimeout: 90s`, `ResponseHeaderTimeout: 30s`, `DisableCompression: true`).
+   - Same-origin redirect guard (cross-origin redirects are refused; max 5 hops).
+5. **Revision verification (`Content-Range`):** Before streaming the first byte, the plugin parses `Content-Range: bytes <start>-<end>/<total>` and verifies `<total>` equals the pinned `<bytes>` in `expected_revision` (and `<start>` matches `<offset>`). Any drift aborts with gRPC `FailedPrecondition` (`revision_conflict`) rather than mixing bytes across different versions.
+6. **Zero-copy chunked streaming:** The response body streams in `<= 128 KiB` `ReadChunk` messages directly back to Bloem Server, which writes them to the player's HTTP 206 socket or feeds `ffmpeg` on a Transcode Node.
+
+---
+
+## 5. Error Mapping & Resilience Invariants
+
+| Upstream Condition | Plugin gRPC Code | Bloem Behavior |
+| --- | --- | --- |
+| HTTP `401` / `403` | `PermissionDenied` | Fails request; never marks catalog files missing. |
+| HTTP `404` on `/.ids/` or `/api/v1/files/{id}` | `NotFound` | Confirmed missing only on explicit `404`; directory listing gaps require 2 consecutive complete scans. |
+| `Content-Range` total size != `expected_revision` | `FailedPrecondition` | Aborts read cleanly; prevents corrupt byte mixing. |
+| HTTP `5xx`, timeout (`30s` header), TCP reset, DNS error | `Unavailable` | Triggers bounded scan/read retries without deleting catalog entries. |
+| Cross-origin redirect or symlink escaping `link_target_prefix` | `InvalidArgument` / skipped | Rejected before any network request is made. |
+
+### Security & Privacy Boundaries
+
+- **Read-only:** The plugin never issues `PUT`, `POST`, `DELETE`, `MKCOL`, or `MOVE` requests against Infinidysk.
+- **No secret leakage:** `api_key` and `webdav_password` are marked `secret: true` in `manifest.json`, encrypted at rest by Bloem, never returned in `ConnectionSummary`, and never written to logs or error messages.
+- **Platform-admin isolation:** In Bloem Server, `bloem.storage.infinidysk` requires an explicit SHA-256 entry in `BLOEM_NATIVE_STORAGE_APPROVALS`; catalog installation/upgrades and local path settings (`library_root`, `link_target_prefix`) are restricted to platform administrators.
+- **Silo handover & backups:** When switching a database back to stock Silo (`silo silo-switching prepare`), Bloem withdraws `bloem_fallback_storage_locations` and their catalog files so stock Silo never exposes hidden fallback copies; `resume` restores them automatically.

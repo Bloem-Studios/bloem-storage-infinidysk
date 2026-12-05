@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="t d" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title id="t">Direct API mode vs Symlink-tree mode</title>
+<desc id="d">Side-by-side comparison of the two directory-layout modes supported by bloem.storage.infinidysk: Direct API mode browsing /content inside Infinidysk, and Symlink-tree mode walking local symlinks whose targets resolve to Infinidysk /.ids/ endpoints.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9CA3AF"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="619" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Two layout modes in one binary</text>
+<text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Pick Direct API mode for standalone Infinidysk folders, or Symlink-tree mode for Arr / harvester libraries.</text>
+<rect x="40" y="116" width="540" height="464" rx="16" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.8"/>
+<rect x="62" y="134" width="64" height="24.5" rx="12.25" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="94.0" y="150.625" font-size="12.5" font-weight="600" fill="#0369A1" text-anchor="middle">MODE 1</text>
+<text x="146" y="154" font-size="18" font-weight="700" fill="#101827" text-anchor="start">Direct API mode (library_root empty)</text>
+<text x="62" y="180" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">Best when Infinidysk itself holds your organized /content folders and no</text>
+<text x="62" y="199" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">local Arr symlink tree exists.</text>
+<rect x="62" y="242" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="80" y="267" font-size="14.5" font-weight="700" fill="#0369A1" text-anchor="start">Listing</text>
+<text x="80" y="288" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Paginates GET /api/v1/files?path=&lt;dir&gt; on Infinidysk with X-Api-Key.</text>
+<rect x="62" y="324" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="80" y="349" font-size="14.5" font-weight="700" fill="#0369A1" text-anchor="start">Identity</text>
+<text x="80" y="370" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Entry ID is Infinidysk's item_id UUID; Revision is size:&lt;bytes&gt;.</text>
+<rect x="62" y="406" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="80" y="431" font-size="14.5" font-weight="700" fill="#0369A1" text-anchor="start">Byte reads</text>
+<text x="80" y="452" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">HTTP Range GET /.ids/&lt;5-level-shard&gt;/&lt;uuid&gt; with Basic auth.</text>
+<rect x="62" y="488" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="80" y="513" font-size="14.5" font-weight="700" fill="#0369A1" text-anchor="start">Permissions</text>
+<text x="80" y="534" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Can be configured by platform admins; no host paths needed.</text>
+<rect x="620" y="116" width="540" height="464" rx="16" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.8"/>
+<rect x="642" y="134" width="64" height="24.5" rx="12.25" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.2"/>
+<text x="674.0" y="150.625" font-size="12.5" font-weight="600" fill="#6D28D9" text-anchor="middle">MODE 2</text>
+<text x="726" y="154" font-size="18" font-weight="700" fill="#101827" text-anchor="start">Symlink-tree mode (library_root set)</text>
+<text x="642" y="180" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">Best for Sonarr, Radarr, or fallback harvesters that arrange symlinks</text>
+<text x="642" y="199" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">into clean show/movie folders.</text>
+<rect x="642" y="242" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.2"/>
+<text x="660" y="267" font-size="14.5" font-weight="700" fill="#6D28D9" text-anchor="start">Listing</text>
+<text x="660" y="288" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Walks local directory tree; calls os.Readlink() without ever stat'ing</text>
+<text x="660" y="306" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">or mounting targets.</text>
+<rect x="642" y="324" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.2"/>
+<text x="660" y="349" font-size="14.5" font-weight="700" fill="#6D28D9" text-anchor="start">Metadata</text>
+<text x="660" y="370" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Extracts UUID from &lt;link_target_prefix&gt;/.ids/... and looks up</text>
+<text x="660" y="388" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">size/mtime in singleflight-cached JSON index.</text>
+<rect x="642" y="406" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.2"/>
+<text x="660" y="431" font-size="14.5" font-weight="700" fill="#6D28D9" text-anchor="start">Byte reads</text>
+<text x="660" y="452" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Identical direct HTTP Range GET /.ids/&lt;5-level-shard&gt;/&lt;uuid&gt; with</text>
+<text x="660" y="470" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Basic auth.</text>
+<rect x="642" y="488" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.2"/>
+<text x="660" y="513" font-size="14.5" font-weight="700" fill="#6D28D9" text-anchor="start">Permissions</text>
+<text x="660" y="534" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">library_root &amp; link_target_prefix are platform-admin-only settings;</text>
+<text x="660" y="552" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">container needs ro bind of library_root.</text>
+</svg>

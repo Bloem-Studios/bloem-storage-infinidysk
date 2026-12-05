@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="670" viewBox="0 0 1200 670" role="img" aria-labelledby="t d" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title id="t">Playback and direct HTTP Range byte-read flow</title>
+<desc id="d">End-to-end byte read flow from viewer playback start through Bloem authorization, plugin gRPC Read, concurrency semaphore, HTTP Range GET to Infinidysk /.ids/, Content-Range size verification, and 128 KiB streaming back to Direct Play or a Transcode Node.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9CA3AF"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="669" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Playback &amp; HTTP Range read flow</text>
+<text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Revision-pinned 128 KiB streaming with zero local disk staging and strict Content-Range verification.</text>
+<rect x="40" y="120" width="260" height="178" rx="14" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.6"/>
+<text x="58" y="150" font-size="16" font-weight="700" fill="#4338CA" text-anchor="start">1. Viewer request</text>
+<text x="58" y="174" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Direct Play, Direct Download, or</text>
+<text x="58" y="192" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Transcode Node requests byte range</text>
+<text x="58" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">[offset, length] for file_id.</text>
+<line x1="302" y1="209" x2="324" y2="209" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="326" y="120" width="260" height="178" rx="14" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.6"/>
+<text x="344" y="150" font-size="16" font-weight="700" fill="#C2410C" text-anchor="start">2. Bloem auth &amp; resolve</text>
+<text x="344" y="174" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Checks viewer access, source</text>
+<text x="344" y="192" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">enabled state, and fallback</text>
+<text x="344" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">preflight; resolves</text>
+<text x="344" y="228" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">bloem_storage_file_refs (entry_id</text>
+<text x="344" y="246" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">+ revision).</text>
+<line x1="588" y1="209" x2="610" y2="209" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="612" y="120" width="260" height="178" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
+<text x="630" y="150" font-size="16" font-weight="700" fill="#6D28D9" text-anchor="start">3. gRPC Read()</text>
+<text x="630" y="174" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Acquires plugin readSem slot</text>
+<text x="630" y="192" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">(max_concurrent_reads, default</text>
+<text x="630" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">64); maps UUID -&gt;</text>
+<text x="630" y="228" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">/.ids/a/b/c/d/e/&lt;uuid&gt;.</text>
+<line x1="874" y1="209" x2="896" y2="209" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="898" y="120" width="260" height="178" rx="14" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.6"/>
+<text x="916" y="150" font-size="16" font-weight="700" fill="#0369A1" text-anchor="start">4. Infinidysk HTTP</text>
+<text x="916" y="174" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Issues pooled HTTP Range:</text>
+<text x="916" y="192" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">bytes=start-end with Basic auth;</text>
+<text x="916" y="210" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">same-origin redirect guard; no</text>
+<text x="916" y="228" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">proxy leaks.</text>
+<line x1="1028" y1="300" x2="1028" y2="344" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="760" y="348" width="400" height="166" rx="14" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6"/>
+<text x="778" y="378" font-size="16" font-weight="700" fill="#B45309" text-anchor="start">5. Content-Range pin check</text>
+<text x="778" y="402" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Verifies HTTP 206 Content-Range total size matches</text>
+<text x="778" y="420" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">pinned revision (size:&lt;bytes&gt;). A mismatch returns</text>
+<text x="778" y="438" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">FailedPrecondition (revision_conflict) instead of mixing</text>
+<text x="778" y="456" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">old and new bytes.</text>
+<line x1="758" y1="431" x2="718" y2="431" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="396" y="348" width="320" height="166" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
+<text x="414" y="378" font-size="16" font-weight="700" fill="#6D28D9" text-anchor="start">6. Chunked gRPC stream</text>
+<text x="414" y="402" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Streams response body in &lt;=128 KiB</text>
+<text x="414" y="420" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">ReadChunk frames directly from the HTTP</text>
+<text x="414" y="438" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">socket with bounded response-header timeout</text>
+<text x="414" y="456" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">(30 s). Releases readSem on EOF or cancel.</text>
+<line x1="394" y1="431" x2="354" y2="431" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="40" y="348" width="312" height="166" rx="14" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
+<text x="58" y="378" font-size="16" font-weight="700" fill="#047857" text-anchor="start">7. Client delivery</text>
+<text x="58" y="402" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Bloem serves HTTP 206 directly to the</text>
+<text x="58" y="420" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">player (Direct Play / Download) or feeds</text>
+<text x="58" y="438" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">ffmpeg on a Transcode Node for live HLS</text>
+<text x="58" y="456" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">remux/transcode.</text>
+<rect x="40" y="544" width="1120" height="94" rx="14" fill="#FEF2F2" stroke="#EF4444" stroke-width="1.4"/>
+<text x="62" y="574" font-size="15.5" font-weight="700" fill="#B91C1C" text-anchor="start">Typed error mapping (no raw upstream leakage)</text>
+<text x="62" y="598" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">HTTP 401/403 -&gt; PermissionDenied | HTTP 404 -&gt; NotFound | Size/Content-Range drift -&gt; FailedPrecondition | HTTP 5xx / timeout / connection reset -&gt; Unavailable</text>
+<text x="62" y="616" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">(triggers Bloem retry without marking files missing).</text>
+</svg>

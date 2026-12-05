@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="740" viewBox="0 0 1200 740" role="img" aria-labelledby="t d" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title id="t">Library scan and zero-read mirroring flow</title>
+<desc id="d">Detailed flow of a Bloem library scan over a native Infinidysk fallback root: local symlink walk, singleflight metadata index refresh, branching between zero-read MirrorStorageVideo when mirrors_prefix matches an existing primary and bounded HTTP Range ffprobe for substitutes or unmirrored files.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9CA3AF"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="739" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Scan &amp; zero-read mirroring flow</text>
+<text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Mirrored fallback copies catalog in seconds with 0 Usenet bytes read; substitutes probe once over Range GETs.</text>
+<rect x="40" y="118" width="350" height="148" rx="14" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.6"/>
+<text x="58" y="148" font-size="16" font-weight="700" fill="#C2410C" text-anchor="start">1. Scan starts</text>
+<text x="58" y="172" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Bloem ModeLibrary scan finishes filesystem</text>
+<text x="58" y="190" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">roots, then opens each native location in</text>
+<text x="58" y="208" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">library_storage_locations.</text>
+<line x1="392" y1="192" x2="422" y2="192" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="425" y="118" width="350" height="148" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
+<text x="443" y="148" font-size="16" font-weight="700" fill="#6D28D9" text-anchor="start">2. Plugin List()</text>
+<text x="443" y="172" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Walks local symlink tree (os.Readlink) and</text>
+<text x="443" y="190" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">resolves UUID sizes/mtimes from</text>
+<text x="443" y="208" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">singleflight-cached /api/v1/files index</text>
+<text x="443" y="226" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">(index_ttl_seconds).</text>
+<line x1="777" y1="192" x2="807" y2="192" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="810" y="118" width="350" height="148" rx="14" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.6"/>
+<text x="828" y="148" font-size="16" font-weight="700" fill="#0369A1" text-anchor="start">3. Mirror check</text>
+<text x="828" y="172" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">If location.FallbackScoped and mirrors_prefix is</text>
+<text x="828" y="190" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">set, MirrorOfLogicalPath maps &lt;rel&gt; to primary</text>
+<text x="828" y="208" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">disk path.</text>
+<path d="M 985 268 L 985 304 L 310 304 L 310 340" fill="none" stroke="#10B981" stroke-width="2.2" marker-end="url(#arrow)"/>
+<text x="460" y="296" font-size="13" font-weight="700" fill="#047857" text-anchor="start">Primary exists in same library, fully probed, size within 1%</text>
+<path d="M 985 268 L 985 304 L 890 304 L 890 340" fill="none" stroke="#F59E0B" stroke-width="2.2" marker-end="url(#arrow)"/>
+<text x="900" y="326" font-size="12.5" font-weight="700" fill="#B45309" text-anchor="start">No mirrors_prefix / substitute / filename differs</text>
+<rect x="40" y="344" width="540" height="224" rx="16" fill="#ECFDF5" stroke="#10B981" stroke-width="1.8"/>
+<rect x="62" y="362" width="172" height="24.5" rx="12.25" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
+<text x="148.0" y="378.625" font-size="12.5" font-weight="600" fill="#047857" text-anchor="middle">ZERO-READ MIRROR PATH</text>
+<text x="62" y="412" font-size="16" font-weight="700" fill="#101827" text-anchor="start">Scanner.MirrorStorageVideo -&gt; probe_source='mirror'</text>
+<text x="62" y="438" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">Copies streams, codecs, duration, chapters, content_id and episode_id</text>
+<text x="62" y="457" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">directly from the primary row. Zero HTTP Range GETs, zero Usenet bytes</text>
+<text x="62" y="476" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">fetched, no ffprobe process spawned.</text>
+<rect x="62" y="514" width="496" height="36" rx="8" fill="#FFFFFF" stroke="#10B981" stroke-width="1.2"/>
+<text x="80" y="537" font-size="12.5" font-weight="600" fill="#047857" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">Catalog key: bloem-storage:&lt;location_id&gt;/&lt;sha256&gt;   |   probe_source = mirror</text>
+<rect x="620" y="344" width="540" height="224" rx="16" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.8"/>
+<rect x="642" y="362" width="150" height="24.5" rx="12.25" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.2"/>
+<text x="717.0" y="378.625" font-size="12.5" font-weight="600" fill="#B45309" text-anchor="middle">BOUNDED PROBE PATH</text>
+<text x="642" y="412" font-size="16" font-weight="700" fill="#101827" text-anchor="start">Native ffprobe via HTTP Range -&gt; probe_source='storage'</text>
+<text x="642" y="438" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">Bloem's ScanReader fetches only the container header &amp; track metadata</text>
+<text x="642" y="457" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">over gRPC Read -&gt; HTTP Range GET /.ids/&lt;shard&gt;/&lt;uuid&gt;, then matches to</text>
+<text x="642" y="476" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">content_id + episode_id. Duration packet scan is skipped.</text>
+<rect x="642" y="514" width="496" height="36" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.2"/>
+<text x="660" y="537" font-size="12.5" font-weight="600" fill="#B45309" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">Catalog key: bloem-storage:&lt;location_id&gt;/&lt;sha256&gt;   |   probe_source = storage</text>
+<path d="M 310 570 L 310 604 L 580 604 L 580 622" fill="none" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 890 570 L 890 604 L 620 604 L 620 622" fill="none" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="40" y="626" width="1120" height="88" rx="14" fill="#F3F4F6" stroke="#9CA3AF" stroke-width="1.6"/>
+<text x="58" y="656" font-size="16" font-weight="700" fill="#374151" text-anchor="start">4. Published to bloem_storage_file_refs &amp; media_files (hidden while primary is healthy)</text>
+<text x="58" y="680" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Fallback-scoped files are excluded from viewer version lists, counts, trickplay, chapter thumbnails, intro/credits detection and subtitle prefetch until primary</text>
+<text x="58" y="698" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">storage enters trouble. Subsequent scans skip unchanged entries completely.</text>
+</svg>
