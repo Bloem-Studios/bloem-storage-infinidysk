@@ -50,7 +50,7 @@ The plugin chooses its listing strategy from a single configuration field: `libr
 
 ![Scan and zero-read mirroring flow](images/scan-and-mirror-flow.svg)
 
-### Pure / Primary Native Infinidysk Libraries (No Ceph / No Fallback)
+### Pure / Primary Native Infinidysk Libraries (No Local Storage / No Fallback)
 
 When an Infinidysk source is attached directly as a library's own location (no filesystem paths and no `bloem.fallback_roots`):
 
@@ -62,7 +62,7 @@ When an Infinidysk source is attached directly as a library's own location (no f
 
 When a Bloem library combines primary disk folders with native Infinidysk fallback roots (`bloem.fallback_roots`):
 
-1. **Filesystem scan runs first:** Bloem's `ModeLibrary` scan walks the library's primary filesystem paths (e.g. CephFS or NAS) so primary rows are fresh in `media_files`.
+1. **Filesystem scan runs first:** Bloem's `ModeLibrary` scan walks the library's primary filesystem paths (local storage or NAS) so primary rows are fresh in `media_files`.
 2. **Native locations scan next:** For each row in `library_storage_locations`, Bloem retains tenancy authority (`resourcetenancy.RetainNativeResourcesTx`, propagating `FallbackScoped = true`) and streams pages from `StorageProvider.List()`.
 3. **Zero-read mirror branch (`mirrors_prefix` configured):**
    - `fallbackroots.MirrorOfLogicalPath` rewrites the provider's logical path `<rel>` to `<mirrors_prefix>/<rel>`.

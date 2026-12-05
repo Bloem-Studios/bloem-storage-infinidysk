@@ -22,7 +22,7 @@ Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://githu
 
 ## Two directory-layout modes & three deployment topologies
 
-**Local media disks or Ceph mounts are completely optional.** You can run a Bloem `movies` or `series` (TV) library 100% natively on Infinidysk (zero local media mounts in Direct API mode, or just a tiny read-only symlink folder in Symlink-tree mode), mix local disk/Ceph folders with Infinidysk side-by-side, or attach Infinidysk as hidden fallback roots behind primary disk storage.
+**Local media storage is completely optional.** You can run a Bloem `movies` or `series` (TV) library 100% natively on Infinidysk (zero local media mounts in Direct API mode, or just a tiny read-only symlink folder in Symlink-tree mode), mix local storage folders with Infinidysk side-by-side, or attach Infinidysk as hidden fallback roots behind primary local storage.
 
 ![Three deployment topologies](docs/images/deployment-topologies.svg)
 

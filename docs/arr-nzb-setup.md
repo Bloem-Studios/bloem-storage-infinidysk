@@ -4,7 +4,7 @@ This guide details how to wire **Prowlarr**, **Sonarr**, **Radarr**, and **Infin
 
 ![NZB grab to Bloem playback flow](images/arr-nzb-import-flow.svg)
 
-> Works for **all three topologies** ([Pure Infinidysk with no Ceph](setup-guide.md#choosing-your-deployment-topology), Hybrid, or Hidden Fallback).
+> Works for **all three topologies** ([Pure Infinidysk with no local storage](setup-guide.md#choosing-your-deployment-topology), Hybrid, or Hidden Fallback).
 
 ---
 
@@ -182,7 +182,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 3. In Bloem Admin (**Integrations -> Plugins -> Storage -> Add source -> Set up Infinidysk**), select **Local symlink tree (Sonarr / Radarr / harvester)**, set:
    - `library_root`: `/mnt/library/tv-shows` (and a second source for `/mnt/library/movies`)
    - `link_target_prefix`: `/mnt/infinidysk` *(must match `INFINIDYSK__MOUNT__DIR`)*
-4. Attach the sources either as **pure Infinidysk primary libraries (zero Ceph / zero disk mounts)** or as **hidden `bloem.fallback_roots`** (see [Complete Setup Guide](setup-guide.md)).
+4. Attach the sources either as **pure Infinidysk primary libraries (zero local storage mounts)** or as **hidden `bloem.fallback_roots`** (see [Complete Setup Guide](setup-guide.md)).
 
 ---
 

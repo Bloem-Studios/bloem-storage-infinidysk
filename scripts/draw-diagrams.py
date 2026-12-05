@@ -653,12 +653,12 @@ def deployment_topologies():
         700,
         "Three deployment topologies for Bloem + Infinidysk",
         "Comparison of three supported ways to run Bloem Server with Infinidysk: Pure Infinidysk with zero local "
-        "disk or Ceph mounts, Hybrid combining local disk and Infinidysk side-by-side, and Primary disk with "
+        "storage mounts, Hybrid combining local storage and Infinidysk side-by-side, and Primary local storage with "
         "hidden Infinidysk fallback roots.",
     )
     s.header(
         "Three deployment topologies",
-        "Ceph or local media mounts are completely optional — choose the layout that fits your stack.",
+        "Local media storage is completely optional — choose the layout that fits your stack.",
     )
     e, sk, o, a = PALETTE["emerald"], PALETTE["sky"], PALETTE["orange"], PALETTE["amber"]
 
@@ -666,37 +666,37 @@ def deployment_topologies():
         (
             e,
             "OPTION 1",
-            "Pure Infinidysk (No Ceph / No Disk)",
+            "Pure Infinidysk (No Local Disk)",
             "Zero local media mounts on Bloem. Attach bloem.storage.infinidysk directly as the library's only location.",
             [
                 ("Mounts on Bloem", "None in Mode 1 (Direct API); tiny ro symlink folder only in Mode 2."),
                 ("Visibility", "Every Infinidysk title is shown directly as a normal library item."),
                 ("Background jobs", "Trickplay, chapter thumbs & markers WILL read from Usenet unless disabled per library."),
-                ("Best for", "Zero-NAS / cloud-only movie & TV libraries backed purely by Usenet + NVMe cache."),
+                ("Best for", "Zero-NAS / diskless movie & TV libraries backed purely by Usenet + NVMe cache."),
             ],
         ),
         (
             sk,
             "OPTION 2",
-            "Hybrid (Disk + Infinidysk)",
-            "Mix local Ceph/NAS folders and an Infinidysk source side-by-side in the same movie or TV library.",
+            "Hybrid (Local + Infinidysk)",
+            "Mix local storage folders and an Infinidysk source side-by-side in the same movie or TV library.",
             [
-                ("Mounts on Bloem", "Local disk/Ceph for local folders + direct HTTP to Infinidysk (no FUSE)."),
-                ("Visibility", "Both disk titles and Infinidysk titles appear as ordinary versions."),
-                ("Background jobs", "Disk files read locally; Infinidysk files read through Infinidysk cache."),
-                ("Best for", "Keeping torrent-only / rare titles on disk while streaming mainstream titles from Usenet."),
+                ("Mounts on Bloem", "Local storage for disk folders + direct HTTP to Infinidysk (no FUSE)."),
+                ("Visibility", "Both local titles and Infinidysk titles appear as ordinary versions."),
+                ("Background jobs", "Local files read from disk; Infinidysk files read through Infinidysk cache."),
+                ("Best for", "Keeping torrent-only / rare titles locally while streaming mainstream titles from Usenet."),
             ],
         ),
         (
             o,
             "OPTION 3",
-            "Primary Disk + Hidden Fallback",
-            "Ceph/NAS serves normally; configure Infinidysk via bloem.fallback_roots for automatic outage failover.",
+            "Local Storage + Hidden Fallback",
+            "Local storage serves normally; configure Infinidysk via bloem.fallback_roots for automatic outage failover.",
             [
-                ("Mounts on Bloem", "Primary Ceph/NAS + tiny ro symlink tree (zero rclone/FUSE on reader hosts)."),
+                ("Mounts on Bloem", "Primary local storage + tiny ro symlink tree (zero rclone/FUSE on reader hosts)."),
                 ("Visibility", "Fallback copies stay hidden while primary is healthy; take over automatically on trouble."),
                 ("Background jobs", "Skipped on fallback copies (SkipsBackgroundReads) + zero-read mirroring."),
-                ("Best for", "Zero-downtime resilience during Ceph/NAS maintenance or outages."),
+                ("Best for", "Zero-downtime resilience during primary storage maintenance or outages."),
             ],
         ),
     ]
