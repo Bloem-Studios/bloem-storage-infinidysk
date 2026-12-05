@@ -707,10 +707,106 @@ def deployment_topologies():
     return s
 
 
+def arr_nzb_import_flow():
+    s = Svg(
+        1200,
+        740,
+        "NZB grab to Bloem playback flow with Prowlarr, Sonarr, Radarr and Infinidysk",
+        "Complete end-to-end NZB workflow: Prowlarr syncs indexers to Sonarr and Radarr; an Arr sends an NZB to "
+        "Infinidysk's SABnzbd API; Infinidysk validates segments and exposes a completed symlink over WebDAV; "
+        "the Arr imports it via Remote Path Mapping (/mnt/fallback/dav/ -> /mnt/fallback-rw/dav/) into "
+        "/mnt/fallback/library; Bloem's bloem.storage.infinidysk plugin reads the symlink target as text and "
+        "streams directly from Infinidysk over HTTP Range requests with zero FUSE on the Bloem host.",
+    )
+    s.header(
+        "NZB grab -> Arr symlink import -> Bloem playback",
+        "Only the Arr writer host mounts WebDAV (rw for Move/delete); Bloem readers use zero FUSE.",
+    )
+    o, v, sk, e, a, ind = (
+        PALETTE["orange"],
+        PALETTE["violet"],
+        PALETTE["sky"],
+        PALETTE["emerald"],
+        PALETTE["amber"],
+        PALETTE["indigo"],
+    )
+
+    # Row 1: Grab & Infinidysk ingest (left -> right)
+    row1 = [
+        (ind, "1. Prowlarr -> Arrs", "Prowlarr syncs Newznab indexers (TV 5030/5040, Movies 2030/2040) into Sonarr & Radarr."),
+        (v, "2. Arr sends NZB", "Sonarr/Radarr grabs an NZB and submits it to Infinidysk's SABnzbd API (infinidysk:3000, cat tv/movies)."),
+        (sk, "3. Infinidysk verifies", "Checks NNTP segments (no full download to disk) and writes completed-symlinks/<job>/<file>.rclonelink."),
+        (a, "4. rw WebDAV (writer only)", "rclone --links mounts WebDAV rw at /mnt/fallback-rw/dav on the Arr host so *.rclonelink appears as real symlinks."),
+    ]
+    x = 40
+    for i, (c, title, body) in enumerate(row1):
+        s.box(x, 120, 260, 174, c, title, body, size=13)
+        if i < 3:
+            s.arrow(x + 262, 207, x + 284, 207)
+        x += 286
+
+    # Arrow down from 4 to 5
+    s.arrow(1028, 296, 1028, 340)
+
+    # Row 2: Import Move -> Symlink library -> Bloem direct HTTP (right -> left)
+    s.box(
+        760,
+        344,
+        400,
+        186,
+        v,
+        "5. Remote Path Mapping & Arr Move",
+        "Infinidysk reports job path under /mnt/fallback/dav/. Sonarr/Radarr maps /mnt/fallback/dav/ -> /mnt/fallback-rw/dav/, "
+        "creates a new symlink in /mnt/fallback/library/{Title} {tvdb/tmdb-id}/ copying the literal target "
+        "/mnt/fallback/dav/.ids/<shard>/<uuid>, and deletes the completed link.",
+        size=12.8,
+    )
+    s.arrow(758, 437, 718, 437)
+    s.box(
+        396,
+        344,
+        320,
+        186,
+        o,
+        "6. Symlink tree -> Bloem (ro)",
+        "Bind /mnt/fallback/library read-only into Bloem (or rsync symlinks every 60 s to remote Bloem hosts). "
+        "No /mnt/fallback/dav mount or rclone runs on Bloem reader hosts.",
+        size=13,
+    )
+    s.arrow(394, 437, 354, 437)
+    s.box(
+        40,
+        344,
+        312,
+        186,
+        e,
+        "7. Bloem native HTTP play",
+        "bloem.storage.infinidysk parses the symlink string via os.Readlink(), reads sizes from /api/v1/files, "
+        "and streams bytes directly from http://<infinidysk>:3000/.ids/<shard>/<uuid>.",
+        size=13,
+    )
+
+    # Critical Arr settings strip at bottom
+    s.rect(40, 562, 1120, 146, PALETTE["red"]["fill"], PALETTE["red"]["stroke"], rx=14, sw=1.5)
+    s.text(62, 592, "Critical Sonarr / Radarr settings (avoid unnecessary Usenet reads & import failures)", size=15.5, weight="700", fill=PALETTE["red"]["label"])
+    bullets = [
+        "1. Analyse video files (enableMediaInfo) = OFF  &  Rescan after refresh = Never  -> stops Arrs from ffprobing symlinks over Usenet.",
+        "2. Change File Date = None  &  Set Permissions = OFF  -> prevents mtime churn (which triggers Bloem re-probes) and chmod into WebDAV.",
+        "3. Download client Remove Completed = OFF  -> let Infinidysk manage cleanup; keep Remote Path Mapping /mnt/fallback/dav/ -> /mnt/fallback-rw/dav/.",
+        "4. Folder naming includes {tvdb-{TvdbId}} / {tmdb-{TmdbId}}  -> guarantees Bloem matches every show/movie to the exact catalog ID.",
+    ]
+    y = 618
+    for b in bullets:
+        s.text(62, y, b, size=13, fill=INK)
+        y += 22
+    return s
+
+
 DIAGRAMS = [
     ("system-architecture", system_architecture),
     ("two-modes", two_modes),
     ("deployment-topologies", deployment_topologies),
+    ("arr-nzb-import-flow", arr_nzb_import_flow),
     ("scan-and-mirror-flow", scan_and_mirror_flow),
     ("playback-read-flow", playback_read_flow),
     ("setup-pipeline", setup_pipeline),

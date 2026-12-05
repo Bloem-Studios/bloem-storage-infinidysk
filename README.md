@@ -9,7 +9,8 @@ Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://githu
 
 ## Documentation
 
-- **[Complete System Setup Guide](docs/setup-guide.md)** — step-by-step setup for Infinidysk, firewall rules, Direct API & Symlink-tree modes, approval pinning, `bloem.fallback_roots`, live verification, performance tuning, and troubleshooting.
+- **[Complete System Setup Guide](docs/setup-guide.md)** — step-by-step setup for Infinidysk, firewall rules, Pure/Hybrid/Fallback topologies, Direct API & Symlink-tree modes, approval pinning, `bloem.fallback_roots`, live verification, performance tuning, and troubleshooting.
+- **[NZB & Sonarr / Radarr / Prowlarr Setup Guide](docs/arr-nzb-setup.md)** — complete walkthrough for Prowlarr indexers, Infinidysk's SABnzbd API, writer-only read-write WebDAV (`rclone --links`), Remote Path Mapping, Docker Compose, and zero-Usenet-burn Arr Media Management settings (with flow diagram).
 - **[Architecture & Protocol Flows](docs/flows.md)** — detailed system topology, scan & zero-read mirroring flow, revision-pinned HTTP `Range` read flow, error mapping, and security boundaries (with SVG diagrams).
 
 ## What it does (and does not do)

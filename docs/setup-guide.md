@@ -93,6 +93,8 @@ No host mounts or symlinks are needed. Skip to [Step 3](#step-3-pin-the-plugin-r
 
 ### Mode 2: Symlink-tree mode (Sonarr / Radarr / Harvester + zero-FUSE Bloem readers)
 
+> **Full NZB & Arr walkthrough:** For complete Prowlarr, Sonarr, Radarr, Infinidysk SABnzbd emulator, writer-host `rclone --links` systemd unit, Docker Compose, Remote Path Mapping, and zero-Usenet-burn Media Management settings (with diagram), see **[docs/arr-nzb-setup.md](arr-nzb-setup.md)**.
+
 In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into standard movie/TV directories of symlinks whose targets look like:
 
 ```text
