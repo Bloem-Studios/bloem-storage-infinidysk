@@ -188,7 +188,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 
 ## Optional: Unprivileged Containers Without `/dev/fuse`
 
-If your Arr stack runs inside an unprivileged container (such as a Proxmox LXC) where passing `/dev/fuse` and `SYS_ADMIN` to Infinidysk is not allowed:
+If your Arr stack runs inside an unprivileged container where passing `/dev/fuse` and `SYS_ADMIN` to Infinidysk is not allowed:
 
 1. Set `INFINIDYSK__MOUNT__FUSE=false` and `INFINIDYSK__MOUNT__DIR=/mnt/fallback/dav` in Infinidysk.
 2. On the **Arr host only**, mount Infinidysk's WebDAV read-write at `/mnt/fallback-rw/dav` with `rclone mount --links` (rclone v1.76+; `--links` converts Infinidysk's `*.rclonelink` files into real symlinks, and read-write allows Sonarr/Radarr's Move import to delete the completed link).

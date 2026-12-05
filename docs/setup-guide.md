@@ -105,8 +105,8 @@ No host mounts or symlinks are needed. Skip to [Step 3](#step-3-pin-the-plugin-r
 In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into standard movie/TV directories of symlinks whose targets look like:
 
 ```text
-/mnt/fallback/library/harvest-tv/television/20s/Example Show (2024) {tvdb-12345}/Season 01/Example Show - S01E01.mkv
-  -> /mnt/fallback/dav/.ids/0/1/a/2/4/01a242f7-b98a-7253-88ec-8055f659fc1b
+/mnt/fallback/library/mirror-tv/television/20s/Example Show (2024) {tvdb-12345}/Season 01/Example Show - S01E01.mkv
+  -> /mnt/infinidysk/.ids/0/1/9/0/a/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
 ```
 
 1. **Organize symlinks on the Arr/writer host:** On a standard Docker host, Infinidysk exposes completed symlinks directly to Sonarr/Radarr via its built-in mount (`INFINIDYSK__MOUNT__FUSE=true`, no rclone needed; see [arr-nzb-setup.md](arr-nzb-setup.md)). Bloem reader hosts **never** run FUSE or `rclone mount`.
@@ -123,8 +123,8 @@ In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into
      volumes:
        - /mnt/fallback/library:/mnt/fallback/library:ro
      ```
-   - **Proxmox LXC (host -> CT -> Docker):**
-     Bind `/mnt/fallback/library` read-only into the container; `/mnt/fallback/dav` does **not** need to be mounted or present on the reader host because `bloem.storage.infinidysk` only reads symlink target strings via `os.Readlink()`.
+   - **Nested Linux containers (host -> container -> Docker):**
+     Bind `/mnt/fallback/library` read-only into the container; `/mnt/infinidysk` does **not** need to be mounted or present on the reader host because `bloem.storage.infinidysk` only reads symlink target strings via `os.Readlink()`.
 
 ---
 
@@ -209,7 +209,7 @@ curl -fsS -X POST https://bloem.example/api/bloem/v2/admin/platform/native-stora
         \"api_key\": \"YOUR_INFINIDYSK_API_KEY\",
         \"webdav_user\": \"YOUR_WEBDAV_USER\",
         \"webdav_password\": \"YOUR_WEBDAV_PASSWORD\",
-        \"library_root\": \"/mnt/fallback/library/harvest-tv\",
+        \"library_root\": \"/mnt/fallback/library/mirror-tv\",
         \"link_target_prefix\": \"/mnt/infinidysk\",
         \"media_kinds\": [\"series\"],
         \"allow_insecure_http\": true,
@@ -225,8 +225,8 @@ curl -fsS -X POST https://bloem.example/api/bloem/v2/admin/platform/native-stora
 ### Option B: Separate mirrored & substitute sources for the same library
 
 Because `library_storage_locations` enforces `UNIQUE(source_key, folder_id)`, install **two** sources pointing to the same Infinidysk server when one library needs both:
-- an exact-release mirrored fallback tree (`infinidysk_harvest_tv`, `library_root: "/mnt/fallback/library/harvest-tv"`), and
-- a substitute-release fallback tree (`infinidysk_harvest_sub_tv`, `library_root: "/mnt/fallback/library/harvest-sub-tv"`).
+- an exact-release mirrored fallback tree (`infinidysk_mirror_tv`, `library_root: "/mnt/fallback/library/mirror-tv"`), and
+- a substitute-release fallback tree (`infinidysk_sub_tv`, `library_root: "/mnt/fallback/library/sub-tv"`).
 
 ### Verify each source via `/browse`
 
