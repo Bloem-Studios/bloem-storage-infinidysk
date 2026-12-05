@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700" role="img" aria-labelledby="t d" font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title id="t">Three deployment topologies for Bloem + Infinidysk</title>
+<desc id="d">Comparison of three supported ways to run Bloem Server with Infinidysk: Pure Infinidysk with zero local disk or Ceph mounts, Hybrid combining local disk and Infinidysk side-by-side, and Primary disk with hidden Infinidysk fallback roots.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9CA3AF"/></marker></defs>
+<rect x="0.5" y="0.5" width="1199" height="699" rx="16" fill="#FFFFFF" stroke="#E5E7EB"/>
+<text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Three deployment topologies</text>
+<text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Ceph or local media mounts are completely optional — choose the layout that fits your stack.</text>
+<rect x="40" y="114" width="356" height="486" rx="16" fill="#ECFDF5" stroke="#10B981" stroke-width="1.8"/>
+<rect x="58" y="132" width="78" height="24.5" rx="12.25" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
+<text x="97.0" y="148.625" font-size="12.5" font-weight="600" fill="#047857" text-anchor="middle">OPTION 1</text>
+<text x="58" y="184" font-size="16.5" font-weight="700" fill="#101827" text-anchor="start">Pure Infinidysk (No Ceph / No Disk)</text>
+<text x="58" y="208" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">Zero local media mounts on Bloem. Attach</text>
+<text x="58" y="226" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">bloem.storage.infinidysk directly as the</text>
+<text x="58" y="244" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">library's only location.</text>
+<rect x="56" y="272" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1.1"/>
+<text x="68" y="294" font-size="12.5" font-weight="700" fill="#047857" text-anchor="start">Mounts on Bloem</text>
+<text x="68" y="313" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">None in Mode 1 (Direct API); tiny ro symlink</text>
+<text x="68" y="329" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">folder only in Mode 2.</text>
+<rect x="56" y="352" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1.1"/>
+<text x="68" y="374" font-size="12.5" font-weight="700" fill="#047857" text-anchor="start">Visibility</text>
+<text x="68" y="393" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Every Infinidysk title is shown directly as a</text>
+<text x="68" y="409" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">normal library item.</text>
+<rect x="56" y="432" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1.1"/>
+<text x="68" y="454" font-size="12.5" font-weight="700" fill="#047857" text-anchor="start">Background jobs</text>
+<text x="68" y="473" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Trickplay, chapter thumbs &amp; markers WILL read from</text>
+<text x="68" y="489" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Usenet unless disabled per library.</text>
+<rect x="56" y="512" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#10B981" stroke-width="1.1"/>
+<text x="68" y="534" font-size="12.5" font-weight="700" fill="#047857" text-anchor="start">Best for</text>
+<text x="68" y="553" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Zero-NAS / cloud-only movie &amp; TV libraries backed</text>
+<text x="68" y="569" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">purely by Usenet + NVMe cache.</text>
+<rect x="422" y="114" width="356" height="486" rx="16" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.8"/>
+<rect x="440" y="132" width="78" height="24.5" rx="12.25" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="479.0" y="148.625" font-size="12.5" font-weight="600" fill="#0369A1" text-anchor="middle">OPTION 2</text>
+<text x="440" y="184" font-size="16.5" font-weight="700" fill="#101827" text-anchor="start">Hybrid (Disk + Infinidysk)</text>
+<text x="440" y="208" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">Mix local Ceph/NAS folders and an Infinidysk</text>
+<text x="440" y="226" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">source side-by-side in the same movie or TV</text>
+<text x="440" y="244" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">library.</text>
+<rect x="438" y="272" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.1"/>
+<text x="450" y="294" font-size="12.5" font-weight="700" fill="#0369A1" text-anchor="start">Mounts on Bloem</text>
+<text x="450" y="313" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Local disk/Ceph for local folders + direct HTTP to</text>
+<text x="450" y="329" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Infinidysk (no FUSE).</text>
+<rect x="438" y="352" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.1"/>
+<text x="450" y="374" font-size="12.5" font-weight="700" fill="#0369A1" text-anchor="start">Visibility</text>
+<text x="450" y="393" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Both disk titles and Infinidysk titles appear as</text>
+<text x="450" y="409" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">ordinary versions.</text>
+<rect x="438" y="432" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.1"/>
+<text x="450" y="454" font-size="12.5" font-weight="700" fill="#0369A1" text-anchor="start">Background jobs</text>
+<text x="450" y="473" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Disk files read locally; Infinidysk files read</text>
+<text x="450" y="489" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">through Infinidysk cache.</text>
+<rect x="438" y="512" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.1"/>
+<text x="450" y="534" font-size="12.5" font-weight="700" fill="#0369A1" text-anchor="start">Best for</text>
+<text x="450" y="553" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Keeping torrent-only / rare titles on disk while</text>
+<text x="450" y="569" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">streaming mainstream titles from Usenet.</text>
+<rect x="804" y="114" width="356" height="486" rx="16" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.8"/>
+<rect x="822" y="132" width="78" height="24.5" rx="12.25" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.2"/>
+<text x="861.0" y="148.625" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">OPTION 3</text>
+<text x="822" y="184" font-size="16.5" font-weight="700" fill="#101827" text-anchor="start">Primary Disk + Hidden Fallback</text>
+<text x="822" y="208" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">Ceph/NAS serves normally; configure Infinidysk</text>
+<text x="822" y="226" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">via bloem.fallback_roots for automatic outage</text>
+<text x="822" y="244" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">failover.</text>
+<rect x="820" y="272" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#FA6400" stroke-width="1.1"/>
+<text x="832" y="294" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="start">Mounts on Bloem</text>
+<text x="832" y="313" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Primary Ceph/NAS + tiny ro symlink tree (zero</text>
+<text x="832" y="329" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">rclone/FUSE on reader hosts).</text>
+<rect x="820" y="352" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#FA6400" stroke-width="1.1"/>
+<text x="832" y="374" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="start">Visibility</text>
+<text x="832" y="393" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Fallback copies stay hidden while primary is</text>
+<text x="832" y="409" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">healthy; take over automatically on trouble.</text>
+<rect x="820" y="432" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#FA6400" stroke-width="1.1"/>
+<text x="832" y="454" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="start">Background jobs</text>
+<text x="832" y="473" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Skipped on fallback copies (SkipsBackgroundReads)</text>
+<text x="832" y="489" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">+ zero-read mirroring.</text>
+<rect x="820" y="512" width="324" height="72" rx="10" fill="#FFFFFF" stroke="#FA6400" stroke-width="1.1"/>
+<text x="832" y="534" font-size="12.5" font-weight="700" fill="#C2410C" text-anchor="start">Best for</text>
+<text x="832" y="553" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Zero-downtime resilience during Ceph/NAS</text>
+<text x="832" y="569" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">maintenance or outages.</text>
+<rect x="40" y="622" width="1120" height="56" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.3"/>
+<text x="62" y="646" font-size="13.5" font-weight="700" fill="#B45309" text-anchor="start">Notes across all topologies:</text>
+<text x="262" y="646" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Supported library types: movies &amp; series (TV). Pure Infinidysk libraries serve while running Bloem Server (stock Silo does not read</text>
+<text x="262" y="664" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">bloem-storage: locations).</text>
+</svg>

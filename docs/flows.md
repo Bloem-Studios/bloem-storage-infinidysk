@@ -50,6 +50,16 @@ The plugin chooses its listing strategy from a single configuration field: `libr
 
 ![Scan and zero-read mirroring flow](images/scan-and-mirror-flow.svg)
 
+### Pure / Primary Native Infinidysk Libraries (No Ceph / No Fallback)
+
+When an Infinidysk source is attached directly as a library's own location (no filesystem paths and no `bloem.fallback_roots`):
+
+1. Bloem runs only the native storage scan (`library_storage_locations`), skipping any filesystem walk completely.
+2. Each discovered movie or episode is probed once via bounded `ffprobe` over gRPC `Read()` -> HTTP `Range` GETs (`probe_source = 'storage'`) and published under a standard `bloem-storage:<sha256>` catalog key.
+3. All titles are immediately visible to viewers as primary items. Note that `SkipsBackgroundReads` does **not** apply to ordinary primary libraries, so trickplay, chapter thumbnails, and intro/credits detection will read through Infinidysk unless disabled for that library.
+
+### Primary Disk + Hidden Native Fallback Roots (`bloem.fallback_roots`)
+
 When a Bloem library combines primary disk folders with native Infinidysk fallback roots (`bloem.fallback_roots`):
 
 1. **Filesystem scan runs first:** Bloem's `ModeLibrary` scan walks the library's primary filesystem paths (e.g. CephFS or NAS) so primary rows are fresh in `media_files`.

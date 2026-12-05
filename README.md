@@ -19,7 +19,11 @@ Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://githu
 - **Revision-pinned streaming:** every `Read` validates `Content-Range` total length against the scanned `size:<bytes>` revision before streaming 128 KiB gRPC chunks (`revision_pinned_reads: true`).
 - **Read-only & locked down:** never writes, deletes, or modifies Infinidysk data; refuses cross-origin redirects; rejects symlink traversal outside `link_target_prefix`; never logs or returns secrets.
 
-## Two directory-layout modes
+## Two directory-layout modes & three deployment topologies
+
+**Local media disks or Ceph mounts are completely optional.** You can run a Bloem `movies` or `series` (TV) library 100% natively on Infinidysk (zero local media mounts in Direct API mode, or just a tiny read-only symlink folder in Symlink-tree mode), mix local disk/Ceph folders with Infinidysk side-by-side, or attach Infinidysk as hidden fallback roots behind primary disk storage.
+
+![Three deployment topologies](docs/images/deployment-topologies.svg)
 
 ![Direct API mode vs Symlink-tree mode](docs/images/two-modes.svg)
 

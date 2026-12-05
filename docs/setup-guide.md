@@ -1,10 +1,31 @@
 # Complete System Setup Guide
 
-This guide walks through setting up an end-to-end **Infinidysk + Bloem Server** deployment using `bloem.storage.infinidysk` — covering both standalone Direct API libraries and zero-FUSE Symlink-tree fallback stacks (with Sonarr/Radarr or a fallback harvester).
+This guide walks through setting up an end-to-end **Infinidysk + Bloem Server** deployment using `bloem.storage.infinidysk` — whether you want a **pure Infinidysk deployment with zero Ceph or local media disk mounts**, a hybrid disk + Infinidysk library, or a zero-FUSE hidden fallback stack (with Sonarr/Radarr or a fallback harvester).
 
 ![Complete system setup roadmap](images/setup-pipeline.svg)
 
 > All IP addresses (`192.0.2.x` / `198.51.100.x`) and hostnames in this guide are RFC 5737 documentation placeholders. Substitute your own internal addresses and secrets.
+
+---
+
+## Choosing Your Deployment Topology
+
+Ceph or local media storage is **not required**. Choose the topology that matches your setup:
+
+![Three deployment topologies](images/deployment-topologies.svg)
+
+| Topology | Local Media / Ceph Mounts on Bloem | How Infinidysk Is Attached | Background Jobs (Trickplay / Markers / Chapters) | Best For |
+| --- | --- | --- | --- | --- |
+| **1. Pure Infinidysk (No Ceph / No Disk)** | **None** in Mode 1 (Direct API); tiny read-only symlink tree only in Mode 2 | Ordinary primary library location (no `bloem.fallback_roots`) | **Run normally** and read bytes through Infinidysk unless disabled on that library | Diskless / zero-NAS movie & TV servers backed by Usenet + NVMe cache |
+| **2. Hybrid (Disk + Infinidysk)** | Local disk / Ceph for disk folders only | Mixed in the same library alongside filesystem paths | Disk files read locally; Infinidysk files read through Infinidysk | Keeping torrent-only or rare media on local disk while streaming mainstream titles from Usenet |
+| **3. Primary Disk + Hidden Fallback** | Primary Ceph / NAS + optional read-only symlink tree (zero FUSE) | Configured via `bloem.fallback_roots` (`source_key`, optional `mirrors_prefix`) | **Skipped automatically** (`SkipsBackgroundReads`) + zero-read mirroring | Zero-downtime outage protection behind Ceph / NAS |
+
+### Important trade-offs for Pure Infinidysk (Option 1 — no Ceph / no local disk)
+
+- **Background analysis reads from Usenet:** `SkipsBackgroundReads` only applies to `bloem.fallback_roots`. On a pure primary Infinidysk library, trickplay (seek previews), chapter thumbnails, and intro/credits detection will pull bytes through Infinidysk (and into its NVMe cache). If you want to minimize Usenet bandwidth, disable trickplay, chapter thumbnails, and intro/credits analysis on that library.
+- **Usenet coverage & takedowns:** Releases that are torrent-only, DMCA'd (`gone`), or unavailable on your Usenet providers have no local disk copy behind them.
+- **Supported library types:** `bloem.storage.infinidysk` supports **`movies`** and **`series` (TV)** libraries (Direct Play, Transcode Nodes, and downloads). Ebooks, manga, and audiobooks stay on Bookwarehouse, S3, or local disk; mixed libraries are not supported on native storage.
+- **Stock Silo switching:** Stock Silo does not read `bloem-storage:` locations, so a pure Infinidysk library only serves while running Bloem Server (not after failing back to stock Silo).
 
 ---
 
@@ -195,9 +216,13 @@ curl -fsS "https://bloem.example/api/bloem/v2/admin/platform/native-storage/sour
 
 ## Step 5: Attach to a Library or Configure `bloem.fallback_roots`
 
-### Option A: Primary native library
+### Option A: Pure Infinidysk (no Ceph / no disk mounts) or Hybrid primary library
 
-In Bloem Admin (**Libraries -> Edit Library -> Locations**), add the new Infinidysk source and select the desired root folders, then save and scan.
+1. In Bloem Admin (**Libraries -> Create Library** or **Edit Library -> Locations**), create a `movies` or `series` library (or open an existing one).
+2. For a **pure Infinidysk** library, leave **Filesystem paths** completely empty (zero Ceph / disk mounts), add your Infinidysk source, select the root folder(s), and save.
+3. For a **hybrid** library, keep your existing local filesystem paths alongside the selected Infinidysk source folders.
+4. *(Recommended for pure Infinidysk if you want to minimize Usenet pulls)*: disable trickplay generation, chapter thumbnails, and intro/credits detection for the Infinidysk library unless you want those jobs reading through Infinidysk's NVMe cache.
+5. Save and trigger a library scan.
 
 ### Option B: Hidden native fallback roots (Ceph / NAS outage protection)
 

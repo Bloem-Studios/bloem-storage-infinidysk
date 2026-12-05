@@ -624,9 +624,93 @@ def setup_pipeline():
     return s
 
 
+def deployment_topologies():
+    s = Svg(
+        1200,
+        700,
+        "Three deployment topologies for Bloem + Infinidysk",
+        "Comparison of three supported ways to run Bloem Server with Infinidysk: Pure Infinidysk with zero local "
+        "disk or Ceph mounts, Hybrid combining local disk and Infinidysk side-by-side, and Primary disk with "
+        "hidden Infinidysk fallback roots.",
+    )
+    s.header(
+        "Three deployment topologies",
+        "Ceph or local media mounts are completely optional — choose the layout that fits your stack.",
+    )
+    e, sk, o, a = PALETTE["emerald"], PALETTE["sky"], PALETTE["orange"], PALETTE["amber"]
+
+    cards = [
+        (
+            e,
+            "OPTION 1",
+            "Pure Infinidysk (No Ceph / No Disk)",
+            "Zero local media mounts on Bloem. Attach bloem.storage.infinidysk directly as the library's only location.",
+            [
+                ("Mounts on Bloem", "None in Mode 1 (Direct API); tiny ro symlink folder only in Mode 2."),
+                ("Visibility", "Every Infinidysk title is shown directly as a normal library item."),
+                ("Background jobs", "Trickplay, chapter thumbs & markers WILL read from Usenet unless disabled per library."),
+                ("Best for", "Zero-NAS / cloud-only movie & TV libraries backed purely by Usenet + NVMe cache."),
+            ],
+        ),
+        (
+            sk,
+            "OPTION 2",
+            "Hybrid (Disk + Infinidysk)",
+            "Mix local Ceph/NAS folders and an Infinidysk source side-by-side in the same movie or TV library.",
+            [
+                ("Mounts on Bloem", "Local disk/Ceph for local folders + direct HTTP to Infinidysk (no FUSE)."),
+                ("Visibility", "Both disk titles and Infinidysk titles appear as ordinary versions."),
+                ("Background jobs", "Disk files read locally; Infinidysk files read through Infinidysk cache."),
+                ("Best for", "Keeping torrent-only / rare titles on disk while streaming mainstream titles from Usenet."),
+            ],
+        ),
+        (
+            o,
+            "OPTION 3",
+            "Primary Disk + Hidden Fallback",
+            "Ceph/NAS serves normally; configure Infinidysk via bloem.fallback_roots for automatic outage failover.",
+            [
+                ("Mounts on Bloem", "Primary Ceph/NAS + tiny ro symlink tree (zero rclone/FUSE on reader hosts)."),
+                ("Visibility", "Fallback copies stay hidden while primary is healthy; take over automatically on trouble."),
+                ("Background jobs", "Skipped on fallback copies (SkipsBackgroundReads) + zero-read mirroring."),
+                ("Best for", "Zero-downtime resilience during Ceph/NAS maintenance or outages."),
+            ],
+        ),
+    ]
+
+    cw, ch, gx = 356, 486, 26
+    for i, (c, tag, title, intro, rows) in enumerate(cards):
+        x = 40 + i * (cw + gx)
+        y = 114
+        s.rect(x, y, cw, ch, c["fill"], c["stroke"], rx=16, sw=1.8)
+        s.badge(x + 18, y + 18, tag, c)
+        s.text(x + 18, y + 70, title, size=16.5, weight="700", fill=INK)
+        s.para(x + 18, y + 94, intro, cw - 36, size=13, fill=MUTED, gap=18)
+        ry = y + 158
+        for k, v in rows:
+            s.rect(x + 16, ry, cw - 32, 72, "#FFFFFF", c["stroke"], rx=10, sw=1.1)
+            s.text(x + 28, ry + 22, k, size=12.5, weight="700", fill=c["label"])
+            s.para(x + 28, ry + 41, v, cw - 56, size=12, fill=INK, gap=16)
+            ry += 80
+
+    s.rect(40, 622, 1120, 56, a["fill"], a["stroke"], rx=12, sw=1.3)
+    s.text(62, 646, "Notes across all topologies:", size=13.5, weight="700", fill=a["label"])
+    s.para(
+        262,
+        646,
+        "Supported library types: movies & series (TV). Pure Infinidysk libraries serve while running Bloem Server "
+        "(stock Silo does not read bloem-storage: locations).",
+        880,
+        size=13,
+        fill=INK,
+    )
+    return s
+
+
 DIAGRAMS = [
     ("system-architecture", system_architecture),
     ("two-modes", two_modes),
+    ("deployment-topologies", deployment_topologies),
     ("scan-and-mirror-flow", scan_and_mirror_flow),
     ("playback-read-flow", playback_read_flow),
     ("setup-pipeline", setup_pipeline),
