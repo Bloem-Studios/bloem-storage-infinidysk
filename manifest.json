@@ -1,0 +1,110 @@
+{
+  "plugin_id": "bloem.storage.infinidysk",
+  "version": "0.1.0",
+  "checksum": "__CHECKSUM__",
+  "silo_api_version": "v1",
+  "supported_platforms": [
+    {
+      "os": "linux",
+      "arch": "amd64"
+    },
+    {
+      "os": "linux",
+      "arch": "arm64"
+    },
+    {
+      "os": "darwin",
+      "arch": "arm64"
+    }
+  ],
+  "capabilities": [],
+  "global_config_schema": [
+    {
+      "key": "connection",
+      "title": "Infinidysk storage connection",
+      "description": "Direct HTTP native storage for an Infinidysk Usenet server, with optional local symlink-tree browsing.",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"source_id\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z0-9_-]{1,128}$\",\"default\":\"infinidysk\"},\"source_name\":{\"type\":\"string\",\"maxLength\":256,\"default\":\"Infinidysk\"},\"base_url\":{\"type\":\"string\",\"maxLength\":2048},\"api_key\":{\"type\":\"string\",\"maxLength\":1024},\"webdav_user\":{\"type\":\"string\",\"maxLength\":256},\"webdav_password\":{\"type\":\"string\",\"maxLength\":1024},\"root_path\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"/content\"},\"library_root\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"\"},\"link_target_prefix\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"/mnt/fallback/dav\"},\"media_kinds\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"movie\",\"series\"]},\"default\":[\"movie\",\"series\"]},\"allow_insecure_http\":{\"type\":\"boolean\",\"default\":false},\"max_concurrent_reads\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":512,\"default\":64},\"index_ttl_seconds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":600,\"default\":30}},\"required\":[\"base_url\",\"api_key\",\"webdav_user\",\"webdav_password\"],\"additionalProperties\":false}",
+      "admin_form": {
+        "fields": [
+          {
+            "key": "source_id",
+            "label": "Source ID",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "default_value": "infinidysk"
+          },
+          {
+            "key": "source_name",
+            "label": "Name",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "default_value": "Infinidysk"
+          },
+          {
+            "key": "base_url",
+            "label": "Infinidysk address",
+            "description": "Origin URL of the Infinidysk server, without trailing path.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "placeholder": "https://infinidysk.example"
+          },
+          {
+            "key": "api_key",
+            "label": "API key",
+            "description": "Infinidysk API key (X-Api-Key) for file metadata and directory listing.",
+            "control": "ADMIN_FORM_CONTROL_PASSWORD",
+            "secret": true
+          },
+          {
+            "key": "webdav_user",
+            "label": "WebDAV user",
+            "control": "ADMIN_FORM_CONTROL_TEXT"
+          },
+          {
+            "key": "webdav_password",
+            "label": "WebDAV password",
+            "control": "ADMIN_FORM_CONTROL_PASSWORD",
+            "secret": true
+          },
+          {
+            "key": "root_path",
+            "label": "Infinidysk root path",
+            "description": "Directory inside Infinidysk to browse in direct mode (default /content).",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "default_value": "/content"
+          },
+          {
+            "key": "library_root",
+            "label": "Local symlink library root (optional)",
+            "description": "Optional host directory containing Sonarr/Radarr/harvester symlinks into Infinidysk /.ids/ targets.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "placeholder": "/mnt/fallback/library"
+          },
+          {
+            "key": "link_target_prefix",
+            "label": "Symlink target prefix",
+            "description": "Expected prefix of symlink targets before /.ids/ in symlink-tree mode.",
+            "control": "ADMIN_FORM_CONTROL_TEXT",
+            "default_value": "/mnt/fallback/dav"
+          },
+          {
+            "key": "allow_insecure_http",
+            "label": "Allow unencrypted HTTP",
+            "description": "Only for a trusted local network; credentials are sent in plaintext over HTTP.",
+            "control": "ADMIN_FORM_CONTROL_SWITCH",
+            "default_value": false
+          },
+          {
+            "key": "max_concurrent_reads",
+            "label": "Maximum concurrent reads",
+            "control": "ADMIN_FORM_CONTROL_NUMBER",
+            "default_value": 64
+          },
+          {
+            "key": "index_ttl_seconds",
+            "label": "Metadata index cache TTL (seconds)",
+            "control": "ADMIN_FORM_CONTROL_NUMBER",
+            "default_value": 30
+          }
+        ]
+      }
+    }
+  ]
+}

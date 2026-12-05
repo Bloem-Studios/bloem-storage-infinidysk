@@ -1,0 +1,485 @@
+package infinidysk
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	pb "github.com/Bloem-Studios/bloem-plugin-sdk/pkg/pluginproto/bloem/plugin/v1"
+	runtimepb "github.com/Bloem-Studios/bloem-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
+)
+
+const (
+	testUUID1 = "01a23dbe-cee6-7030-a968-9c2870e032a2"
+	testUUID2 = "01a242f7-b98a-7253-88ec-8055f659fc1b"
+	testKey   = "secret-api-key"
+	testUser  = "fallback"
+	testPass  = "secret-dav-pass"
+)
+
+type fakeInfinidysk struct {
+	server        *httptest.Server
+	files         map[string][]byte
+	dirs          map[string][]APIFileEntry
+	indexCalls    atomic.Int32
+	getFileCalls  atomic.Int32
+	rangeCalls    atomic.Int32
+	tamperTotal   atomic.Int64 // if >0, override Content-Range total to simulate revision conflict
+	redirectOther atomic.Bool
+}
+
+func newFakeInfinidysk(t *testing.T) *fakeInfinidysk {
+	t.Helper()
+	// 300 KiB payload (> 2x 128 KiB read chunks) to test multi-chunk streaming.
+	blob1 := bytes.Repeat([]byte("ABCDEFGH01234567"), 300*1024/16)
+	blob2 := bytes.Repeat([]byte("ZYXWVUTS98765432"), 64*1024/16)
+	sz1 := int64(len(blob1))
+	sz2 := int64(len(blob2))
+	added := int64(1796332244710)
+
+	f := &fakeInfinidysk{
+		files: map[string][]byte{
+			testUUID1: blob1,
+			testUUID2: blob2,
+		},
+		dirs: map[string][]APIFileEntry{
+			"/content": {
+				{Name: "movies", Path: "/content/movies", Kind: "directory", Added: &added},
+				{Name: "tv", Path: "/content/tv", Kind: "directory", Added: &added},
+				{Name: "loose.mkv", Path: "/content/loose.mkv", Kind: "file", ItemID: testUUID1, Size: &sz1, Added: &added, State: "healthy"},
+			},
+			"/content/tv": {
+				{Name: "Show.S01E01.mkv", Path: "/content/tv/Show.S01E01.mkv", Kind: "file", ItemID: testUUID2, Size: &sz2, Added: &added, State: "healthy"},
+			},
+		},
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/files", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") != testKey {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		dir := r.URL.Query().Get("path")
+		if dir == "" {
+			f.indexCalls.Add(1)
+			all := []APIFileEntry{
+				{Name: "loose.mkv", Path: "/content/loose.mkv", Kind: "file", ItemID: testUUID1, Size: &sz1, Added: &added, State: "healthy"},
+				{Name: "Show.S01E01.mkv", Path: "/content/tv/Show.S01E01.mkv", Kind: "file", ItemID: testUUID2, Size: &sz2, Added: &added, State: "healthy"},
+			}
+			_ = json.NewEncoder(w).Encode(apiFilePage{Entries: all, Total: int64(len(all))})
+			return
+		}
+		entries, ok := f.dirs[dir]
+		if !ok {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(apiFilePage{Entries: entries, Total: int64(len(entries))})
+	})
+
+	mux.HandleFunc("/api/v1/files/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") != testKey {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		f.getFileCalls.Add(1)
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/files/")
+		blob, ok := f.files[id]
+		if !ok {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		sz := int64(len(blob))
+		_ = json.NewEncoder(w).Encode(apiSingleFile{
+			Entry: APIFileEntry{
+				Name:   id + ".mkv",
+				Path:   "/content/" + id + ".mkv",
+				Kind:   "file",
+				ItemID: id,
+				Size:   &sz,
+				Added:  &added,
+				State:  "healthy",
+			},
+		})
+	})
+
+	mux.HandleFunc("/.ids/", func(w http.ResponseWriter, r *http.Request) {
+		if f.redirectOther.Load() {
+			http.Redirect(w, r, "https://evil.example/steal", http.StatusFound)
+			return
+		}
+		u, p, ok := r.BasicAuth()
+		if !ok || u != testUser || p != testPass {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		f.rangeCalls.Add(1)
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/.ids/"), "/")
+		if len(parts) != 6 {
+			http.NotFound(w, r)
+			return
+		}
+		uid := parts[5]
+		blob, exists := f.files[uid]
+		if !exists {
+			http.NotFound(w, r)
+			return
+		}
+		rng := strings.TrimPrefix(r.Header.Get("Range"), "bytes=")
+		sStr, eStr, found := strings.Cut(rng, "-")
+		if !found {
+			http.Error(w, "range required", http.StatusBadRequest)
+			return
+		}
+		start, _ := strconv.ParseInt(sStr, 10, 64)
+		end, _ := strconv.ParseInt(eStr, 10, 64)
+		if start < 0 || end >= int64(len(blob)) || end < start {
+			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		total := int64(len(blob))
+		if override := f.tamperTotal.Load(); override > 0 {
+			total = override
+		}
+		slice := blob[start : end+1]
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
+		w.Header().Set("Content-Length", strconv.Itoa(len(slice)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(slice)
+	})
+
+	f.server = httptest.NewServer(mux)
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+type fakeReadStream struct {
+	grpc.ServerStream
+	ctx    context.Context
+	chunks []*pb.ReadChunk
+}
+
+func (s *fakeReadStream) Context() context.Context       { return s.ctx }
+func (s *fakeReadStream) SetHeader(metadata.MD) error    { return nil }
+func (s *fakeReadStream) SendHeader(metadata.MD) error   { return nil }
+func (s *fakeReadStream) SetTrailer(metadata.MD)         {}
+func (s *fakeReadStream) SendMsg(any) error              { return nil }
+func (s *fakeReadStream) RecvMsg(any) error              { return nil }
+func (s *fakeReadStream) Send(chunk *pb.ReadChunk) error { s.chunks = append(s.chunks, chunk); return nil }
+
+func TestConfigValidation(t *testing.T) {
+	valid := Config{
+		BaseURL:        "https://infinidysk.example:3000/",
+		APIKey:         testKey,
+		WebDAVUser:     testUser,
+		WebDAVPassword: testPass,
+	}
+	norm, err := valid.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize valid: %v", err)
+	}
+	if norm.SourceID != DefaultSourceID || norm.BaseURL != "https://infinidysk.example:3000" || norm.RootPath != "/content" {
+		t.Fatalf("unexpected normalized config: %+v", norm)
+	}
+
+	// Plain HTTP rejected unless AllowInsecureHTTP is true.
+	httpCfg := valid
+	httpCfg.BaseURL = "http://192.0.2.10:3000"
+	if _, err := httpCfg.Normalize(); err == nil {
+		t.Fatal("expected HTTP without opt-in to fail")
+	}
+	httpCfg.AllowInsecureHTTP = true
+	if _, err := httpCfg.Normalize(); err != nil {
+		t.Fatalf("expected HTTP with opt-in to pass: %v", err)
+	}
+
+	// Reject userinfo, query, bad library_root, bad media_kind.
+	for name, mutate := range map[string]func(*Config){
+		"userinfo":     func(c *Config) { c.BaseURL = "https://u:p@infinidysk.example" },
+		"query":        func(c *Config) { c.BaseURL = "https://infinidysk.example?x=1" },
+		"dot-root":     func(c *Config) { c.RootPath = "/content/../etc" },
+		"rel-libroot":  func(c *Config) { c.LibraryRoot = "relative/path" },
+		"root-libroot": func(c *Config) { c.LibraryRoot = "/" },
+		"bad-kind":     func(c *Config) { c.MediaKinds = []string{"ebook"} },
+		"colon-user":   func(c *Config) { c.WebDAVUser = "a:b" },
+	} {
+		c := valid
+		mutate(&c)
+		if _, err := c.Normalize(); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}
+
+func TestDirectModeListStatReadAndErrors(t *testing.T) {
+	fake := newFakeInfinidysk(t)
+	norm, err := Config{
+		BaseURL:           fake.server.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		AllowInsecureHTTP: true,
+	}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProvider(norm, nil)
+	defer p.Close()
+
+	ctx := context.Background()
+	desc, err := p.Describe(ctx, &pb.DescribeRequest{})
+	if err != nil || len(desc.Sources) != 1 || !desc.Sources[0].RevisionPinnedReads || !desc.Sources[0].DirectoryOnlyListing {
+		t.Fatalf("unexpected Describe: %v %+v", err, desc)
+	}
+
+	// Directories-only listing omits files.
+	dirsResp, err := p.List(ctx, &pb.ListRequest{
+		SourceId:        norm.SourceID,
+		DirectoryId:     rootEntryID,
+		DirectoriesOnly: true,
+	})
+	if err != nil || !dirsResp.Complete || len(dirsResp.Entries) != 2 {
+		t.Fatalf("unexpected dirs-only List: err=%v resp=%+v", err, dirsResp)
+	}
+
+	// Paginated full listing (max_entries=2 across 3 entries).
+	p1, err := p.List(ctx, &pb.ListRequest{SourceId: norm.SourceID, DirectoryId: rootEntryID, MaxEntries: 2})
+	if err != nil || p1.Complete || len(p1.Entries) != 2 || p1.NextCursor == "" {
+		t.Fatalf("unexpected page 1: err=%v resp=%+v", err, p1)
+	}
+	p2, err := p.List(ctx, &pb.ListRequest{SourceId: norm.SourceID, DirectoryId: rootEntryID, MaxEntries: 2, Cursor: p1.NextCursor})
+	if err != nil || !p2.Complete || len(p2.Entries) != 1 {
+		t.Fatalf("unexpected page 2: err=%v resp=%+v", err, p2)
+	}
+	fileEntry := p2.Entries[0]
+	if fileEntry.Kind != pb.EntryKind_ENTRY_KIND_FILE || fileEntry.Name != "loose.mkv" {
+		t.Fatalf("expected loose.mkv file entry, got %+v", fileEntry)
+	}
+
+	// Stat succeeds with matching revision and fails with FailedPrecondition on mismatch.
+	st, err := p.Stat(ctx, &pb.StatRequest{SourceId: norm.SourceID, EntryId: fileEntry.Id, ExpectedRevision: fileEntry.Revision})
+	if err != nil || st.Entry.Size != int64(len(fake.files[testUUID1])) {
+		t.Fatalf("unexpected Stat: err=%v resp=%+v", err, st)
+	}
+	if _, err := p.Stat(ctx, &pb.StatRequest{SourceId: norm.SourceID, EntryId: fileEntry.Id, ExpectedRevision: fileRevision(testUUID1, 1)}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition on revision mismatch, got %v", err)
+	}
+
+	// Multi-chunk Read (> 2x 128 KiB chunks).
+	stream := &fakeReadStream{ctx: ctx}
+	wantOffset := int64(100)
+	wantLen := int64(280 * 1024)
+	if err := p.Read(&pb.ReadRequest{
+		SourceId:         norm.SourceID,
+		EntryId:          fileEntry.Id,
+		ExpectedRevision: fileEntry.Revision,
+		Offset:           wantOffset,
+		Length:           wantLen,
+	}, stream); err != nil {
+		t.Fatalf("Read failed: %v", err)
+	}
+	if len(stream.chunks) != 3 {
+		t.Fatalf("expected 3 chunks (128+128+24 KiB), got %d", len(stream.chunks))
+	}
+	var got bytes.Buffer
+	cur := wantOffset
+	for i, ch := range stream.chunks {
+		if ch.Offset != cur {
+			t.Fatalf("chunk %d offset=%d want=%d", i, ch.Offset, cur)
+		}
+		if (i == len(stream.chunks)-1) != ch.Eof {
+			t.Fatalf("chunk %d eof=%v", i, ch.Eof)
+		}
+		got.Write(ch.Data)
+		cur += int64(len(ch.Data))
+	}
+	wantBytes := fake.files[testUUID1][wantOffset : wantOffset+wantLen]
+	if !bytes.Equal(got.Bytes(), wantBytes) {
+		t.Fatal("read bytes mismatch")
+	}
+
+	// Zero-length read returns single eof chunk.
+	zStream := &fakeReadStream{ctx: ctx}
+	if err := p.Read(&pb.ReadRequest{
+		SourceId:         norm.SourceID,
+		EntryId:          fileEntry.Id,
+		ExpectedRevision: fileEntry.Revision,
+		Offset:           0,
+		Length:           0,
+	}, zStream); err != nil || len(zStream.chunks) != 1 || !zStream.chunks[0].Eof {
+		t.Fatalf("unexpected zero-len read: err=%v chunks=%+v", err, zStream.chunks)
+	}
+
+	// Tampered Content-Range total -> FailedPrecondition.
+	fake.tamperTotal.Store(int64(len(fake.files[testUUID1])) + 99)
+	if err := p.Read(&pb.ReadRequest{
+		SourceId:         norm.SourceID,
+		EntryId:          fileEntry.Id,
+		ExpectedRevision: fileEntry.Revision,
+		Offset:           0,
+		Length:           1024,
+	}, &fakeReadStream{ctx: ctx}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition on total-size drift, got %v", err)
+	}
+	fake.tamperTotal.Store(0)
+
+	// Cross-origin redirect refused without leaking credentials.
+	fake.redirectOther.Store(true)
+	if err := p.Read(&pb.ReadRequest{
+		SourceId:         norm.SourceID,
+		EntryId:          fileEntry.Id,
+		ExpectedRevision: fileEntry.Revision,
+		Offset:           0,
+		Length:           1024,
+	}, &fakeReadStream{ctx: ctx}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("expected Unavailable on cross-origin redirect, got %v", err)
+	}
+	fake.redirectOther.Store(false)
+}
+
+func TestSymlinkTreeMode(t *testing.T) {
+	fake := newFakeInfinidysk(t)
+	libRoot := t.TempDir()
+	showDir := filepath.Join(libRoot, "TV", "Show (2025)", "Season 01")
+	if err := os.MkdirAll(showDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Valid sharded symlink into Infinidysk /.ids/
+	idPath, err := ShardedIDPath(testUUID2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validLink := filepath.Join(showDir, "Show.S01E01.mkv")
+	if err := os.Symlink("/mnt/fallback/dav"+idPath, validLink); err != nil {
+		t.Fatal(err)
+	}
+	// Invalid symlink pointing to host /etc/passwd must be ignored!
+	if err := os.Symlink("/etc/passwd", filepath.Join(showDir, "evil.mkv")); err != nil {
+		t.Fatal(err)
+	}
+
+	norm, err := Config{
+		BaseURL:           fake.server.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		LibraryRoot:       libRoot,
+		LinkTargetPrefix:  "/mnt/fallback/dav",
+		AllowInsecureHTTP: true,
+	}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProvider(norm, nil)
+	defer p.Close()
+	ctx := context.Background()
+
+	// Walk root -> TV -> Show (2025) -> Season 01 with directories_only (zero API calls!).
+	r1, err := p.List(ctx, &pb.ListRequest{SourceId: norm.SourceID, DirectoryId: rootEntryID, DirectoriesOnly: true})
+	if err != nil || len(r1.Entries) != 1 || r1.Entries[0].Name != "TV" {
+		t.Fatalf("root list: err=%v entries=%+v", err, r1)
+	}
+	if fake.indexCalls.Load() != 0 || fake.getFileCalls.Load() != 0 {
+		t.Fatal("directories_only should make zero Infinidysk API calls in symlink-tree mode")
+	}
+
+	r2, _ := p.List(ctx, &pb.ListRequest{SourceId: norm.SourceID, DirectoryId: r1.Entries[0].Id, DirectoriesOnly: true})
+	r3, _ := p.List(ctx, &pb.ListRequest{SourceId: norm.SourceID, DirectoryId: r2.Entries[0].Id, DirectoriesOnly: true})
+	r4, err := p.List(ctx, &pb.ListRequest{SourceId: norm.SourceID, DirectoryId: r3.Entries[0].Id})
+	if err != nil || len(r4.Entries) != 1 || r4.Entries[0].Name != "Show.S01E01.mkv" {
+		t.Fatalf("season list should contain only valid infinidysk symlink, got err=%v entries=%+v", err, r4)
+	}
+	if fake.indexCalls.Load() != 1 {
+		t.Fatalf("expected 1 batched index fetch, got %d", fake.indexCalls.Load())
+	}
+
+	// Read directly via HTTP Range from Infinidysk (no FUSE mount exists at /mnt/fallback/dav!).
+	ep := r4.Entries[0]
+	stream := &fakeReadStream{ctx: ctx}
+	if err := p.Read(&pb.ReadRequest{
+		SourceId:         norm.SourceID,
+		EntryId:          ep.Id,
+		ExpectedRevision: ep.Revision,
+		Offset:           1024,
+		Length:           4096,
+	}, stream); err != nil {
+		t.Fatalf("Read symlink entry failed: %v", err)
+	}
+	if len(stream.chunks) != 1 || !bytes.Equal(stream.chunks[0].Data, fake.files[testUUID2][1024:5120]) {
+		t.Fatal("symlink-mode read payload mismatch")
+	}
+
+	// If symlink target changes on disk, Stat detects it with FailedPrecondition.
+	_ = os.Remove(validLink)
+	idPath1, _ := ShardedIDPath(testUUID1)
+	_ = os.Symlink("/mnt/fallback/dav"+idPath1, validLink)
+	if _, err := p.Stat(ctx, &pb.StatRequest{SourceId: norm.SourceID, EntryId: ep.Id}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition when symlink target changes, got %v", err)
+	}
+}
+
+func TestServiceConfigureAndManifestSubcommand(t *testing.T) {
+	fake := newFakeInfinidysk(t)
+	svc := new(Service)
+	defer svc.Close()
+
+	// Unconfigured returns FailedPrecondition.
+	if _, err := svc.Describe(context.Background(), &pb.DescribeRequest{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition before Configure, got %v", err)
+	}
+
+	val, err := structpb.NewStruct(map[string]any{
+		"base_url":            fake.server.URL,
+		"api_key":             testKey,
+		"webdav_user":         testUser,
+		"webdav_password":     testPass,
+		"allow_insecure_http": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Configure(context.Background(), &runtimepb.ConfigureRequest{
+		Config: []*runtimepb.ConfigEntry{{Key: "connection", Value: val}},
+	}); err != nil {
+		t.Fatalf("Configure failed: %v", err)
+	}
+	// Second Configure requires restart.
+	if _, err := svc.Configure(context.Background(), &runtimepb.ConfigureRequest{
+		Config: []*runtimepb.ConfigEntry{{Key: "connection", Value: val}},
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition on reconfigure, got %v", err)
+	}
+
+	// Build binary and verify `manifest` subcommand prints valid manifest JSON.
+	bin := filepath.Join(t.TempDir(), "plugin")
+	if out, err := exec.Command("go", "build", "-o", bin, "./cmd/bloem-storage-infinidysk").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	out, err := exec.Command(bin, "manifest").CombinedOutput()
+	if err != nil {
+		t.Fatalf("manifest command: %v\n%s", err, out)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatalf("invalid manifest JSON: %v\n%s", err, out)
+	}
+	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.0" {
+		t.Fatalf("unexpected manifest output: %+v", m)
+	}
+}
