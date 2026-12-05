@@ -17,9 +17,9 @@ const (
 	DefaultSourceName         = "Infinidysk"
 	DefaultRootPath           = "/content"
 	DefaultLinkTargetPrefix   = "/mnt/fallback/dav"
-	DefaultMaxConcurrentReads = 64
+	DefaultMaxConcurrentReads = 128
 	MaxConcurrentReadsLimit   = 512
-	DefaultIndexTTLSeconds    = 30
+	DefaultIndexTTLSeconds    = 120
 	MaxIndexTTLSeconds        = 600
 )
 

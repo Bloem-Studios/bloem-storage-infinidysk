@@ -211,7 +211,7 @@ func (p *Provider) listDirectDir(ctx context.Context, relDir string, dirsOnly bo
 					Revision:         directoryRevision,
 				})
 			case "file":
-				if dirsOnly || !isUUID(item.ItemID) || item.Size == nil || *item.Size < 0 {
+				if dirsOnly || !isUUID(item.ItemID) || item.Size == nil || *item.Size < 0 || isUnhealthyState(item.State) {
 					continue
 				}
 				id, ok := encodeFileEntryID(item.ItemID, childRel)
@@ -238,10 +238,13 @@ func (p *Provider) listDirectDir(ctx context.Context, relDir string, dirsOnly bo
 				size := int64(-1)
 				added := item.Added
 				if item.Size != nil && *item.Size >= 0 {
+					if isUnhealthyState(item.State) {
+						continue
+					}
 					size = *item.Size
 				} else {
 					meta, err := p.client.LookupIndexed(ctx, itemUUID)
-					if err != nil || meta.Size == nil || *meta.Size < 0 {
+					if err != nil || meta.Size == nil || *meta.Size < 0 || isUnhealthyState(meta.State) {
 						continue
 					}
 					size = *meta.Size
@@ -341,7 +344,7 @@ func (p *Provider) listSymlinkDir(ctx context.Context, relDir string, dirsOnly b
 			continue
 		}
 		meta, err := p.client.LookupIndexed(ctx, itemUUID)
-		if err != nil || meta.Size == nil || *meta.Size < 0 {
+		if err != nil || meta.Size == nil || *meta.Size < 0 || isUnhealthyState(meta.State) {
 			continue
 		}
 		id, ok := encodeFileEntryID(itemUUID, childRel)
@@ -415,6 +418,9 @@ func (p *Provider) Stat(ctx context.Context, req *pb.StatRequest) (*pb.StatRespo
 	meta, err := p.client.GetFile(ctx, itemUUID)
 	if err != nil {
 		return nil, mapError(err)
+	}
+	if isUnhealthyState(meta.State) {
+		return nil, status.Error(codes.Unavailable, "file unhealthy in infinidysk")
 	}
 	if meta.Size == nil || *meta.Size < 0 {
 		return nil, status.Error(codes.Unavailable, "file size missing")
@@ -771,6 +777,15 @@ func sortEntries(entries []*pb.Entry) {
 		}
 		return entries[i].Name < entries[j].Name
 	})
+}
+
+func isUnhealthyState(state string) bool {
+	switch strings.ToLower(strings.TrimSpace(state)) {
+	case "corrupted", "failed", "unavailable", "missing", "unhealthy", "deleted", "error", "action_needed":
+		return true
+	default:
+		return false
+	}
 }
 
 func mapError(err error) error {

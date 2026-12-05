@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	pb "github.com/Bloem-Studios/bloem-plugin-sdk/pkg/pluginproto/bloem/plugin/v1"
 	runtimepb "github.com/Bloem-Studios/bloem-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
@@ -505,7 +508,7 @@ func TestServiceConfigureAndManifestSubcommand(t *testing.T) {
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("invalid manifest JSON: %v\n%s", err, out)
 	}
-	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.3" {
+	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.4" {
 		t.Fatalf("unexpected manifest output: %+v", m)
 	}
 }
@@ -829,4 +832,160 @@ func TestConfigMediaKindsCanonicalization(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOpenRangeRetriesTransient503AndSkips404(t *testing.T) {
+	payload := []byte("hello-infinidysk-retry")
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if r.URL.Path == "/.ids/0/1/a/2/3/"+testUUID1 {
+			if n == 1 {
+				http.Error(w, "temporary upstream blip", http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(payload)-1, len(payload)))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(payload)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	cfg, err := (Config{
+		BaseURL:           srv.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		AllowInsecureHTTP: true,
+	}).Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewClient(cfg, nil)
+	defer c.Close()
+
+	rc, err := c.OpenRange(context.Background(), testUUID1, 0, int64(len(payload)), int64(len(payload)))
+	if err != nil {
+		t.Fatalf("OpenRange expected retry to succeed: %v", err)
+	}
+	got, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if string(got) != string(payload) || attempts.Load() != 2 {
+		t.Fatalf("got=%q attempts=%d, want %q in 2 attempts", got, attempts.Load(), payload)
+	}
+
+	attempts.Store(0)
+	if _, err := c.OpenRange(context.Background(), testUUID2, 0, 10, 10); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("404 must not retry, got %d attempts", attempts.Load())
+	}
+}
+
+func TestUnhealthyStateFilteredInListAndStat(t *testing.T) {
+	sz := int64(1024)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/files":
+			_ = json.NewEncoder(w).Encode(apiFilePage{
+				Entries: []APIFileEntry{
+					{Name: "good.mkv", Kind: "file", ItemID: testUUID1, Size: &sz, State: "healthy"},
+					{Name: "bad.mkv", Kind: "file", ItemID: testUUID2, Size: &sz, State: "corrupted"},
+				},
+				Total: 2,
+			})
+		case "/api/v1/files/" + testUUID2:
+			_ = json.NewEncoder(w).Encode(apiSingleFile{
+				Entry: APIFileEntry{Name: "bad.mkv", Kind: "file", ItemID: testUUID2, Size: &sz, State: "corrupted"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg, err := (Config{
+		SourceID:          "infinidysk_health",
+		BaseURL:           srv.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		AllowInsecureHTTP: true,
+	}).Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProvider(cfg, nil)
+	defer p.Close()
+
+	listResp, err := p.List(context.Background(), &pb.ListRequest{SourceId: cfg.SourceID, DirectoryId: "root"})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(listResp.Entries) != 1 || listResp.Entries[0].Name != "good.mkv" {
+		t.Fatalf("expected only healthy entry, got %+v", listResp.Entries)
+	}
+
+	badID, _ := encodeFileEntryID(testUUID2, "bad.mkv")
+	if _, err := p.Stat(context.Background(), &pb.StatRequest{SourceId: cfg.SourceID, EntryId: badID}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("expected Unavailable for corrupted Stat, got %v", err)
+	}
+}
+
+func TestStaleWhileRevalidateIndexCache(t *testing.T) {
+	sz1, sz2 := int64(100), int64(200)
+	var listCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := listCalls.Add(1)
+		sz := sz1
+		if n >= 2 {
+			sz = sz2
+		}
+		_ = json.NewEncoder(w).Encode(apiFilePage{
+			Entries: []APIFileEntry{{Name: "ep.mkv", Kind: "file", ItemID: testUUID1, Size: &sz, State: "healthy"}},
+			Total:   1,
+		})
+	}))
+	defer srv.Close()
+
+	cfg, err := (Config{
+		BaseURL:           srv.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		AllowInsecureHTTP: true,
+		IndexTTLSeconds:   1,
+	}).Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewClient(cfg, nil)
+	defer c.Close()
+
+	e1, err := c.LookupIndexed(context.Background(), testUUID1)
+	if err != nil || *e1.Size != sz1 {
+		t.Fatalf("first lookup: err=%v entry=%+v", err, e1)
+	}
+	// Force expiry and confirm immediate stale hit triggers background refresh.
+	c.indexMu.Lock()
+	c.indexExpires = time.Now().Add(-time.Second)
+	c.indexMu.Unlock()
+
+	e2, err := c.LookupIndexed(context.Background(), testUUID1)
+	if err != nil || *e2.Size != sz1 {
+		t.Fatalf("stale hit expected immediate cached value %d, got err=%v entry=%+v", sz1, err, e2)
+	}
+	// Wait briefly for background refresh to land.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		e3, err := c.LookupIndexed(context.Background(), testUUID1)
+		if err == nil && *e3.Size == sz2 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("background stale-while-revalidate did not refresh size to %d (calls=%d)", sz2, listCalls.Load())
 }

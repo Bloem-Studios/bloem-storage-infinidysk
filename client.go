@@ -20,11 +20,13 @@ const (
 	maxRedirects         = 5
 	apiRequestTimeout    = 30 * time.Second
 	indexPageSize        = 1000
-	maxIndexPages        = 200 // up to 200k files in one index refresh
+	maxIndexPages        = 2000 // up to 2M files in one index refresh
 	maxMissingCacheSize  = 10000
 	defaultIdleConns     = 128
 	transportReadBuf     = 256 << 10
 	transportWriteBuf    = 64 << 10
+	maxRangeAttempts     = 2
+	rangeRetryDelay      = 150 * time.Millisecond
 )
 
 var (
@@ -70,6 +72,10 @@ type Client struct {
 	missingByID  map[string]struct{}
 	indexExpires time.Time
 	indexFlight  *indexRefresh
+
+	closeCtx    context.Context
+	closeCancel context.CancelFunc
+	bgWG        sync.WaitGroup
 }
 
 type indexRefresh struct {
@@ -108,6 +114,7 @@ func NewClient(cfg NormalizedConfig, customTransport *http.Transport) *Client {
 		return nil
 	}
 	authHeader := "Basic " + base64.StdEncoding.EncodeToString([]byte(cfg.WebDAVUser+":"+cfg.WebDAVPassword))
+	closeCtx, closeCancel := context.WithCancel(context.Background())
 	return &Client{
 		cfg:             cfg,
 		basicAuthHeader: authHeader,
@@ -116,12 +123,18 @@ func NewClient(cfg NormalizedConfig, customTransport *http.Transport) *Client {
 			Transport:     tr,
 			CheckRedirect: checkRedirect,
 		},
-		readSem: make(chan struct{}, cfg.MaxConcurrentReads),
+		readSem:     make(chan struct{}, cfg.MaxConcurrentReads),
+		closeCtx:    closeCtx,
+		closeCancel: closeCancel,
 	}
 }
 
-// Close releases idle HTTP connections.
+// Close releases idle HTTP connections and waits for any background index refresh.
 func (c *Client) Close() {
+	if c.closeCancel != nil {
+		c.closeCancel()
+	}
+	c.bgWG.Wait()
 	if c.transport != nil {
 		c.transport.CloseIdleConnections()
 	}
@@ -182,20 +195,25 @@ func (c *Client) GetFile(ctx context.Context, id string) (APIFileEntry, error) {
 }
 
 // LookupIndexed returns cached metadata for id in symlink-tree mode, refreshing
-// the full flat index with singleflight coalescing when expired, and falling back
-// to a single GetFile on cache miss (negatively caching confirmed 404s until the
-// next index TTL refresh so broken symlinks do not hammer the API).
+// the full flat index with singleflight coalescing when expired (serving stale
+// entries immediately while refreshing in the background once warm), and falling
+// back to a single GetFile on cache miss (negatively caching confirmed 404s until
+// the next index TTL refresh so broken symlinks do not hammer the API).
 func (c *Client) LookupIndexed(ctx context.Context, id string) (APIFileEntry, error) {
 	if !isUUID(id) {
 		return APIFileEntry{}, ErrNotFound
 	}
-	if entry, found, missing := c.lookupCache(id); found {
-		return entry, nil
-	} else if missing {
+	if entry, found, missing, stale := c.lookupCache(id); found || missing {
+		if stale {
+			c.triggerBackgroundRefresh()
+		}
+		if found {
+			return entry, nil
+		}
 		return APIFileEntry{}, ErrNotFound
 	}
 	if err := c.refreshIndex(ctx); err == nil {
-		if entry, found, missing := c.lookupCache(id); found {
+		if entry, found, missing, _ := c.lookupCache(id); found {
 			return entry, nil
 		} else if missing {
 			return APIFileEntry{}, ErrNotFound
@@ -212,19 +230,37 @@ func (c *Client) LookupIndexed(ctx context.Context, id string) (APIFileEntry, er
 	return entry, nil
 }
 
-func (c *Client) lookupCache(id string) (APIFileEntry, bool, bool) {
+func (c *Client) lookupCache(id string) (entry APIFileEntry, found bool, missing bool, stale bool) {
 	c.indexMu.Lock()
 	defer c.indexMu.Unlock()
-	if c.indexByID == nil || time.Now().After(c.indexExpires) {
-		return APIFileEntry{}, false, false
+	if c.indexByID == nil {
+		return APIFileEntry{}, false, false, false
 	}
+	stale = time.Now().After(c.indexExpires)
 	if e, ok := c.indexByID[id]; ok {
-		return e, true, false
+		return e, true, false, stale
 	}
 	if _, miss := c.missingByID[id]; miss {
-		return APIFileEntry{}, false, true
+		return APIFileEntry{}, false, true, stale
 	}
-	return APIFileEntry{}, false, false
+	return APIFileEntry{}, false, false, stale
+}
+
+func (c *Client) triggerBackgroundRefresh() {
+	if c.closeCtx == nil || c.closeCtx.Err() != nil {
+		return
+	}
+	c.indexMu.Lock()
+	if c.indexFlight != nil || (c.indexByID != nil && time.Now().Before(c.indexExpires)) {
+		c.indexMu.Unlock()
+		return
+	}
+	c.bgWG.Add(1)
+	c.indexMu.Unlock()
+	go func() {
+		defer c.bgWG.Done()
+		_ = c.refreshIndex(c.closeCtx)
+	}()
 }
 
 func (c *Client) storeOne(e APIFileEntry) {
@@ -341,67 +377,101 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 		return nil, ctx.Err()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+idPath, nil)
-	if err != nil {
-		<-c.readSem
-		return nil, ErrUnavailable
-	}
-	req.Header.Set("Authorization", c.basicAuthHeader)
 	var rangeBuf [48]byte
 	rb := append(rangeBuf[:0], "bytes="...)
 	rb = strconv.AppendInt(rb, offset, 10)
 	rb = append(rb, '-')
 	rb = strconv.AppendInt(rb, offset+length-1, 10)
-	req.Header.Set("Range", string(rb))
+	rangeHeader := string(rb)
 
-	resp, err := c.apiClient.Do(req)
-	if err != nil {
-		<-c.readSem
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
-		}
-		return nil, ErrUnavailable
-	}
-
-	drainAndClose := func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-		<-c.readSem
-	}
-
-	switch resp.StatusCode {
-	case http.StatusPartialContent:
-		start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
-		if !ok || start != offset || end != offset+length-1 || total != expectedSize {
-			drainAndClose()
-			if ok && total != expectedSize {
-				return nil, ErrRevisionConflict
-			}
+	for attempt := 0; attempt < maxRangeAttempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+idPath, nil)
+		if err != nil {
+			<-c.readSem
 			return nil, ErrUnavailable
 		}
-	case http.StatusOK:
-		if offset != 0 || length != expectedSize || (resp.ContentLength >= 0 && resp.ContentLength != expectedSize) {
-			drainAndClose()
-			return nil, ErrRevisionConflict
+		req.Header.Set("Authorization", c.basicAuthHeader)
+		req.Header.Set("Range", rangeHeader)
+
+		resp, err := c.apiClient.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				<-c.readSem
+				return nil, err
+			}
+			if attempt+1 < maxRangeAttempts && sleepWithContext(ctx, rangeRetryDelay) {
+				continue
+			}
+			<-c.readSem
+			return nil, ErrUnavailable
 		}
-	case http.StatusRequestedRangeNotSatisfiable:
-		drainAndClose()
-		return nil, ErrRevisionConflict
-	case http.StatusNotFound:
-		drainAndClose()
-		return nil, ErrNotFound
-	case http.StatusUnauthorized, http.StatusForbidden:
-		drainAndClose()
-		return nil, ErrPermissionDenied
-	default:
-		drainAndClose()
-		return nil, ErrUnavailable
+
+		drainAndClose := func() {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			_ = resp.Body.Close()
+		}
+
+		switch resp.StatusCode {
+		case http.StatusPartialContent:
+			start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+			if !ok || start != offset || end != offset+length-1 || total != expectedSize {
+				drainAndClose()
+				<-c.readSem
+				if ok && total != expectedSize {
+					return nil, ErrRevisionConflict
+				}
+				return nil, ErrUnavailable
+			}
+		case http.StatusOK:
+			if offset != 0 || length != expectedSize || (resp.ContentLength >= 0 && resp.ContentLength != expectedSize) {
+				drainAndClose()
+				<-c.readSem
+				return nil, ErrRevisionConflict
+			}
+		case http.StatusRequestedRangeNotSatisfiable:
+			drainAndClose()
+			<-c.readSem
+			return nil, ErrRevisionConflict
+		case http.StatusNotFound:
+			drainAndClose()
+			<-c.readSem
+			return nil, ErrNotFound
+		case http.StatusUnauthorized, http.StatusForbidden:
+			drainAndClose()
+			<-c.readSem
+			return nil, ErrPermissionDenied
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			drainAndClose()
+			if attempt+1 < maxRangeAttempts && sleepWithContext(ctx, rangeRetryDelay) {
+				continue
+			}
+			<-c.readSem
+			return nil, ErrUnavailable
+		default:
+			drainAndClose()
+			<-c.readSem
+			return nil, ErrUnavailable
+		}
+
+		return &semReadCloser{
+			ReadCloser: resp.Body,
+			release:    func() { <-c.readSem },
+		}, nil
 	}
 
-	return &semReadCloser{
-		ReadCloser: resp.Body,
-		release:    func() { <-c.readSem },
-	}, nil
+	<-c.readSem
+	return nil, ErrUnavailable
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 type semReadCloser struct {

@@ -1,6 +1,6 @@
 {
   "plugin_id": "bloem.storage.infinidysk",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -23,7 +23,7 @@
       "key": "connection",
       "title": "Infinidysk storage connection",
       "description": "Direct HTTP native storage for an Infinidysk Usenet server, with optional local symlink-tree browsing.",
-      "json_schema": "{\"type\":\"object\",\"properties\":{\"source_id\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z0-9_-]{1,128}$\",\"default\":\"infinidysk\"},\"source_name\":{\"type\":\"string\",\"maxLength\":256,\"default\":\"Infinidysk\"},\"base_url\":{\"type\":\"string\",\"maxLength\":2048},\"api_key\":{\"type\":\"string\",\"maxLength\":1024},\"webdav_user\":{\"type\":\"string\",\"maxLength\":256},\"webdav_password\":{\"type\":\"string\",\"maxLength\":1024},\"root_path\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"/content\"},\"library_root\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"\"},\"link_target_prefix\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"/mnt/fallback/dav\"},\"media_kinds\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"movies\",\"series\",\"movie\"]},\"default\":[\"movies\",\"series\"]},\"allow_insecure_http\":{\"type\":\"boolean\",\"default\":false},\"max_concurrent_reads\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":512,\"default\":64},\"index_ttl_seconds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":600,\"default\":30}},\"required\":[\"base_url\",\"api_key\",\"webdav_user\",\"webdav_password\"],\"additionalProperties\":false}",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"source_id\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z0-9_-]{1,128}$\",\"default\":\"infinidysk\"},\"source_name\":{\"type\":\"string\",\"maxLength\":256,\"default\":\"Infinidysk\"},\"base_url\":{\"type\":\"string\",\"maxLength\":2048},\"api_key\":{\"type\":\"string\",\"maxLength\":1024},\"webdav_user\":{\"type\":\"string\",\"maxLength\":256},\"webdav_password\":{\"type\":\"string\",\"maxLength\":1024},\"root_path\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"/content\"},\"library_root\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"\"},\"link_target_prefix\":{\"type\":\"string\",\"maxLength\":1024,\"default\":\"/mnt/fallback/dav\"},\"media_kinds\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"movies\",\"series\",\"movie\"]},\"default\":[\"movies\",\"series\"]},\"allow_insecure_http\":{\"type\":\"boolean\",\"default\":false},\"max_concurrent_reads\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":512,\"default\":128},\"index_ttl_seconds\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":600,\"default\":120}},\"required\":[\"base_url\",\"api_key\",\"webdav_user\",\"webdav_password\"],\"additionalProperties\":false}",
       "admin_form": {
         "fields": [
           {
@@ -95,13 +95,13 @@
             "key": "max_concurrent_reads",
             "label": "Maximum concurrent reads",
             "control": "ADMIN_FORM_CONTROL_NUMBER",
-            "default_value": 64
+            "default_value": 128
           },
           {
             "key": "index_ttl_seconds",
             "label": "Metadata index cache TTL (seconds)",
             "control": "ADMIN_FORM_CONTROL_NUMBER",
-            "default_value": 30
+            "default_value": 120
           }
         ]
       }
