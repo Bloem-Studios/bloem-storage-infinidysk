@@ -3,7 +3,7 @@
 > [!CAUTION]
 > **Offered without support.** The Infinidysk storage plugin is provided as-is under the GNU AGPL v3, with no support of any kind. Issues are turned off, questions go unanswered, and pull requests are not accepted. You are free to fork it under the AGPL v3.
 
-Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://github.com/Bloem-Studios/bloem-server) (`plugin_id`: `bloem.storage.infinidysk`) that reads media directly from an [Infinidysk](https://github.com/infinidysk/infinidysk-next) Usenet streaming server over HTTP, removing rclone and FUSE from the read path.
+Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://github.com/Bloem-Studios/bloem-server) (`plugin_id`: `bloem.storage.infinidysk`) that reads media directly from an [Infinidysk 2.x](https://www.infinidysk.com/v2/) ([GitHub](https://github.com/infinidysk/infinidysk)) Usenet streaming server over HTTP, removing rclone and FUSE from the read path.
 
 ![Complete system architecture](docs/images/system-architecture.svg)
 
@@ -53,7 +53,7 @@ The plugin defines one configuration object, `connection` ("Infinidysk storage c
 
 ## Build, test & diagrams
 
-Requires Go 1.26+ (`go.mod` specifies `go 1.26.0`). Dependencies use the public [Bloem plugin SDK](https://github.com/Bloem-Studios/bloem-plugin-sdk) (Apache-2.0).
+Requires Go 1.26+ (`go.mod` specifies `go 1.26.0`, depending on `github.com/Bloem-Studios/bloem-plugin-sdk`).
 
 ```sh
 GOWORK=off go vet ./...

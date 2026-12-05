@@ -1,6 +1,6 @@
 # NZB & Sonarr / Radarr / Prowlarr Setup Guide
 
-This guide details how to wire **Prowlarr**, **Sonarr**, **Radarr**, and **Infinidysk** together so NZB grabs automatically import as organized symlinks that `bloem.storage.infinidysk` streams directly over HTTP — with **zero local media downloads**, **no rclone required**, and **zero FUSE mounts on Bloem reader hosts**.
+This guide details how to wire **Prowlarr**, **Sonarr**, **Radarr**, and **[Infinidysk 2.x](https://www.infinidysk.com/v2/)** ([GitHub](https://github.com/infinidysk/infinidysk)) together so NZB grabs automatically import as organized symlinks that `bloem.storage.infinidysk` streams directly over HTTP — with **zero local media downloads**, **no rclone required**, and **zero FUSE mounts on Bloem reader hosts**.
 
 ![NZB grab to Bloem playback flow](images/arr-nzb-import-flow.svg)
 
@@ -21,13 +21,15 @@ This guide details how to wire **Prowlarr**, **Sonarr**, **Radarr**, and **Infin
 
 ## Step 1: Configure Infinidysk for SABnzbd + Symlinks
 
-In your Infinidysk `.env` (or container environment):
+In your Infinidysk `.env` (or container environment — see the [Infinidysk 2.x environment reference](https://www.infinidysk.com/v2/reference/environment/)):
 
 ```env
-# Built-in mount on the Arr host so Sonarr/Radarr see completed symlinks directly (no rclone!)
+# Built-in FUSE mount on the Arr host so Sonarr/Radarr see completed symlinks directly (no rclone!)
 INFINIDYSK__MOUNT__FUSE=true
 INFINIDYSK__IMPORTS__STRATEGY=symlinks
 INFINIDYSK__MOUNT__DIR=/mnt/infinidysk
+# Register your library symlink directory so Infinidysk maintenance knows imported files are linked
+INFINIDYSK__IMPORTS__LIBRARY_DIRS='[{"path":"/mnt/library"}]'
 
 # Categories accepted on Infinidysk's SABnzbd-compatible API
 INFINIDYSK__SAB__CATEGORIES='["tv", "movies"]'
@@ -45,25 +47,30 @@ INFINIDYSK__HEALTH__AUTO_REPAIR=true
 INFINIDYSK__HEALTH__UNOWNED_ACTION=action_needed
 ```
 
-Note the three credentials you will need from Infinidysk:
-- **Infinidysk API key** (`X-Api-Key`) — for `bloem.storage.infinidysk` (`api_key`)
-- **WebDAV username & password** — for `bloem.storage.infinidysk` (`webdav_user` / `webdav_password` for `/.ids/` HTTP Range reads)
-- **SABnzbd API key** (`sab_api_key`) — for Sonarr and Radarr's download client
+Note the three credentials you will need from Infinidysk (all generated on first start if unset):
+- **Admin API key** (`X-Api-Key`, `auth.api_key`) — for `bloem.storage.infinidysk` (`api_key`)
+- **WebDAV username & password** (`Settings -> Platform -> WebDAV -> Connection`) — for `bloem.storage.infinidysk` (`webdav_user` / `webdav_password` for `/.ids/` HTTP Range reads)
+- **SABnzbd API key** (`sab.api_key`) — for Sonarr and Radarr's download client
 
 ---
 
 ## Step 2: Docker Compose for Infinidysk + Prowlarr + Sonarr + Radarr
 
-Create `/mnt/infinidysk` and `/mnt/library/{tv-shows,movies}` owned by the UID/GID Sonarr & Radarr run as (e.g. `1000:1000`):
+Follows the official [Infinidysk 2.x Docker](https://www.infinidysk.com/v2/install/docker/) and [path layout](https://www.infinidysk.com/v2/install/paths/) setup (note that 2.x keeps the `ghcr.io/infinidysk/infinidysk-next` container image name). Create `/mnt/infinidysk` and `/mnt/library/{tv-shows,movies}` owned by the UID/GID Sonarr & Radarr run as (e.g. `1000:1000`):
 
 ```yaml
 name: infinidysk-arrs
 
 services:
   infinidysk:
-    image: ghcr.io/infinidysk/infinidysk-next:v2.0.0
+    image: ghcr.io/infinidysk/infinidysk-next:latest
+    container_name: infinidysk
     restart: unless-stopped
     env_file: .env
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
     devices:
       - /dev/fuse:/dev/fuse
     cap_add:
@@ -74,7 +81,9 @@ services:
       - "3000:3000"
     volumes:
       - ./infinidysk:/config
-      - /mnt/infinidysk:/mnt/infinidysk:rshared
+      - /mnt:/mnt:rshared
+      - /mnt/library:/mnt/library
+      - /sys/devices/virtual/bdi:/sys/devices/virtual/bdi:rw
 
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
@@ -82,7 +91,7 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
-      - TZ=UTC
+      - TZ=Etc/UTC
     ports:
       - "9696:9696"
     volumes:
@@ -94,13 +103,13 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
-      - TZ=UTC
+      - TZ=Etc/UTC
     ports:
       - "8989:8989"
     volumes:
       - ./sonarr:/config
+      - /mnt:/mnt:rslave
       - /mnt/library:/mnt/library
-      - /mnt/infinidysk:/mnt/infinidysk:rslave
 
   radarr:
     image: lscr.io/linuxserver/radarr:latest
@@ -108,16 +117,16 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
-      - TZ=UTC
+      - TZ=Etc/UTC
     ports:
       - "7878:7878"
     volumes:
       - ./radarr:/config
+      - /mnt:/mnt:rslave
       - /mnt/library:/mnt/library
-      - /mnt/infinidysk:/mnt/infinidysk:rslave
 ```
 
-> `:rshared` on Infinidysk + `:rslave` on Sonarr/Radarr ensures the mount propagates into Sonarr and Radarr cleanly across restarts. **Bloem Server never mounts `/mnt/infinidysk`** — it only needs `/mnt/library` read-only.
+> Mounting `/mnt:/mnt:rshared` on Infinidysk and `/mnt:/mnt:rslave` on Sonarr/Radarr ensures Infinidysk's built-in FUSE mount at `/mnt/infinidysk` propagates cleanly across restarts. Mounting `/mnt/library` into Infinidysk (and listing it in `INFINIDYSK__IMPORTS__LIBRARY_DIRS` / **Settings -> Automation -> Library -> Folders**) lets Infinidysk's maintenance job see your imported symlinks so they are never treated as unlinked. **Bloem Server never mounts `/mnt/infinidysk`** — it only needs `/mnt/library` read-only.
 
 ---
 
@@ -125,7 +134,7 @@ services:
 
 ### 3.1 Download Client (SABnzbd -> Infinidysk)
 
-In both **Sonarr** (`Settings -> Download Clients -> Add -> SABnzbd`) and **Radarr**:
+In both **Sonarr** (`Settings -> Download Clients -> Add -> SABnzbd`) and **Radarr** (see also [Infinidysk: Connect Arr instances](https://www.infinidysk.com/v2/install/connect-arr/)):
 
 | Field | Sonarr | Radarr |
 | --- | --- | --- |
@@ -188,7 +197,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 
 ## Optional: Unprivileged Containers Without `/dev/fuse`
 
-If your Arr stack runs inside an unprivileged container where passing `/dev/fuse` and `SYS_ADMIN` to Infinidysk is not allowed:
+If your Arr stack runs inside an unprivileged container where passing `/dev/fuse` and `SYS_ADMIN` to Infinidysk is not allowed (see [Infinidysk: WebDAV without FUSE](https://www.infinidysk.com/v2/operate/webdav/#without-fuse)):
 
 1. Set `INFINIDYSK__MOUNT__FUSE=false` and `INFINIDYSK__MOUNT__DIR=/mnt/fallback/dav` in Infinidysk.
 2. On the **Arr host only**, mount Infinidysk's WebDAV read-write at `/mnt/fallback-rw/dav` with `rclone mount --links` (rclone v1.76+; `--links` converts Infinidysk's `*.rclonelink` files into real symlinks, and read-write allows Sonarr/Radarr's Move import to delete the completed link).
@@ -204,5 +213,5 @@ If your Arr stack runs inside an unprivileged container where passing `/dev/fuse
 | --- | --- | --- |
 | Heavy Usenet bandwidth spike right after Arr imports | `Analyse video files` (`enableMediaInfo`) left ON in Sonarr/Radarr | Turn off `Analyse video files` and set `Rescan after Refresh = Never` in Media Management. |
 | Bloem `/browse` shows empty folders in Symlink-tree mode | `link_target_prefix` does not match `INFINIDYSK__MOUNT__DIR` | Check `readlink` on a symlink in `/mnt/library` and set `link_target_prefix` to the exact prefix before `/.ids/`. |
-| Arr cannot see new completed jobs after Infinidysk restarts | Missing `:rshared` / `:rslave` mount propagation | Mount `/mnt/infinidysk:/mnt/infinidysk:rshared` on Infinidysk and `:rslave` on Sonarr/Radarr. |
+| Arr cannot see new completed jobs after Infinidysk restarts | Missing `:rshared` / `:rslave` mount propagation | Mount `/mnt:/mnt:rshared` on Infinidysk and `/mnt:/mnt:rslave` on Sonarr/Radarr. |
 | Import fails with `EROFS` (optional WebDAV mode) | Arr mount is `--read-only` or Remote Path Mapping is missing | Omit `--read-only` on the Arr-only mount and confirm Remote Path Mapping maps `/mnt/fallback/dav/` -> `/mnt/fallback-rw/dav/`. |

@@ -1,6 +1,6 @@
 # Architecture & Protocol Flows
 
-This document describes every runtime flow between **Bloem Server**, the `bloem.storage.infinidysk` plugin subprocess, **Infinidysk**, and optional **Arr / harvester** symlink producers.
+This document describes every runtime flow between **Bloem Server**, the `bloem.storage.infinidysk` plugin subprocess, **[Infinidysk 2.x](https://www.infinidysk.com/v2/)** ([GitHub](https://github.com/infinidysk/infinidysk)), and optional **Arr / harvester** symlink producers.
 
 For step-by-step installation and configuration, see the [Complete Setup Guide](setup-guide.md) and the [NZB & Sonarr / Radarr / Prowlarr Setup Guide](arr-nzb-setup.md).
 

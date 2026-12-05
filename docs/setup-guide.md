@@ -32,7 +32,7 @@ Local media storage is **not required**. Choose the topology that matches your s
 ## Prerequisites
 
 - **Bloem Server** with native storage and native series/movie support enabled (`bloem-server` `2026.12.05.2` or newer).
-- **Infinidysk v2** (`ghcr.io/infinidysk/infinidysk-next:v2.0.0` or newer) reachable over HTTPS (or HTTP on a firewalled private LAN with `allow_insecure_http: true`).
+- **[Infinidysk 2.x](https://www.infinidysk.com/v2/)** ([GitHub](https://github.com/infinidysk/infinidysk); Docker image `ghcr.io/infinidysk/infinidysk-next:latest` or a pinned `v2.x.y` tag) reachable over HTTPS (or HTTP on a firewalled private LAN with `allow_insecure_http: true`).
 - Platform administrator credentials on Bloem Server and shell access on each Bloem host (for approval pinning and, in Mode 2, read-only symlink bind mounts).
 
 ---
@@ -41,7 +41,7 @@ Local media storage is **not required**. Choose the topology that matches your s
 
 ### 1.1 Recommended Infinidysk configuration
 
-Configure Infinidysk for HTTP streaming with generous RAM and NVMe caches:
+Configure Infinidysk for HTTP streaming with generous RAM and NVMe caches (see the official [Infinidysk 2.x environment reference](https://www.infinidysk.com/v2/reference/environment/) and [WebDAV & Without FUSE guide](https://www.infinidysk.com/v2/operate/webdav/)):
 
 - **Mode 1 (Direct API) or unprivileged containers without `/dev/fuse`:** set `INFINIDYSK__MOUNT__FUSE=false`.
 - **Mode 2 (Symlink-tree) with Sonarr/Radarr on a standard Docker host:** set `INFINIDYSK__MOUNT__FUSE=true` and `INFINIDYSK__MOUNT__DIR=/mnt/infinidysk` on the Arr host so Sonarr/Radarr import symlinks directly with zero rclone (see [docs/arr-nzb-setup.md](arr-nzb-setup.md)).
