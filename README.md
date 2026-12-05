@@ -22,19 +22,19 @@ Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://githu
 
 ## Streaming performance
 
-Measured end-to-end through Bloem Server (`/api/v2/direct-download`, `nativestorage.ReadAhead` 2 MiB blocks, 4 blocks ahead, 4 MiB gRPC stream window) -> `bloem.storage.infinidysk` (`v0.1.3`) -> Infinidysk 2.x (`max_playback` preset, 4 GiB RAM cache, 120 GiB NVMe disk cache, 80 MiB read-ahead) on a private LAN:
+Measured end-to-end through Bloem Server (`/api/v2/direct-download`, `nativestorage.ReadAhead` 2 MiB blocks, 4 blocks ahead, 4 MiB gRPC stream window) -> `bloem.storage.infinidysk` (`v0.1.5`, adaptive 16 MiB sequential stream coalescing + 256 KiB gRPC write buffer) -> Infinidysk 2.x (`max_playback` preset, 4 GiB RAM cache, 120 GiB NVMe disk cache, 80 MiB read-ahead) on a private LAN:
 
 | Workload | TTFB | Sustained Throughput | Equivalent Bitrate |
 | --- | --- | --- | --- |
 | Cold start (first 32 MiB from Usenet) | ~190 ms | ~10.4 MiB/s | ~83 Mbps |
 | Cold mid-file seek (16 MiB at 50% offset) | ~840 ms | ~13.0 MiB/s | ~104 Mbps |
 | Cold sustained pull (128 MiB from Usenet) | ~850 ms | ~6.7 MiB/s | ~53 Mbps |
-| Warm start (first 32 MiB from RAM / NVMe) | ~132 ms | **~102.7 MiB/s** | **~821 Mbps** |
-| Warm mid-file seek (16 MiB at 50% offset) | ~130 ms | **~79.4 MiB/s** | **~635 Mbps** |
-| Warm sustained pull (128 MiB from RAM / NVMe) | ~140 ms | **~145.2 MiB/s** | **~1,161 Mbps** |
-| 8 concurrent warm streams (32 MiB each) | ~490 ms max | **~338.2 MiB/s** | **~2,706 Mbps aggregate** |
+| Warm start (first 32 MiB from RAM / NVMe) | **~99 ms** | **~153.4 MiB/s** | **~1,227 Mbps** |
+| Warm mid-file seek (16 MiB at 50% offset) | **~67 ms** | **~144.1 MiB/s** | **~1,153 Mbps** |
+| Warm sustained pull (128 MiB from RAM / NVMe) | **~74 ms** | **~259.1 MiB/s** | **~2,072 Mbps** |
+| 8 concurrent warm streams (32 MiB each) | **~174 ms max** | **~458.9 MiB/s** | **~3,671 Mbps aggregate** |
 
-The plugin + gRPC + Bloem Server read path sustains >1.1 Gbps per stream and >2.7 Gbps aggregate across concurrent streams; cold-stream throughput is bounded by your Usenet providers and Infinidysk read-ahead settings. See [Streaming performance & tuning](docs/setup-guide.md#streaming-performance--tuning) for full details.
+The plugin + gRPC + Bloem Server read path sustains >2.0 Gbps per single stream and >3.6 Gbps aggregate across concurrent streams; cold-stream throughput is bounded by your Usenet providers and Infinidysk read-ahead settings. See [Streaming performance & tuning](docs/setup-guide.md#streaming-performance--tuning) for full details.
 
 ## Two directory-layout modes & three deployment topologies
 

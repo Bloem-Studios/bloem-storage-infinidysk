@@ -327,22 +327,22 @@ Run through all five checks before retiring any legacy rclone FUSE mount on read
 
 ### Measured end-to-end streaming performance
 
-The table below shows real end-to-end measurements through the full Bloem playback read path (`GET /api/v2/direct-download` -> Bloem `nativestorage.ReadAhead` in 2 MiB pooled blocks, 4 blocks ahead -> gRPC `StorageProvider.Read` with 4 MiB stream / 16 MiB connection flow-control windows and pooled 128 KiB chunks -> `bloem.storage.infinidysk v0.1.3` -> HTTP `Range` GETs to Infinidysk 2.x on a private LAN with `max_playback`, 4 GiB RAM cache, 120 GiB NVMe disk cache, and 80 MiB read-ahead):
+The table below shows real end-to-end measurements through the full Bloem playback read path (`GET /api/v2/direct-download` -> Bloem `nativestorage.ReadAhead` in 2 MiB pooled blocks, 4 blocks ahead -> gRPC `StorageProvider.Read` with 4 MiB stream / 16 MiB connection flow-control windows, 256 KiB server write buffers, and pooled 128 KiB chunks -> `bloem.storage.infinidysk v0.1.5` with adaptive 16 MiB sequential stream coalescing -> HTTP `Range` GETs to Infinidysk 2.x on a private LAN with `max_playback`, 4 GiB RAM cache, 120 GiB NVMe disk cache, and 80 MiB read-ahead):
 
 | Scenario | Payload | TTFB | Throughput | Bitrate Equivalent |
 | --- | --- | --- | --- | --- |
 | **Cold start** (0–32 MiB from Usenet) | 32 MiB | ~190 ms | ~10.4 MiB/s | ~83 Mbps |
 | **Cold mid-file seek** (50% offset from Usenet) | 16 MiB | ~840 ms | ~13.0 MiB/s | ~104 Mbps |
 | **Cold sustained pull** (32–160 MiB from Usenet) | 128 MiB | ~850 ms | ~6.7 MiB/s | ~53 Mbps |
-| **Warm start** (0–32 MiB from RAM / NVMe) | 32 MiB | ~132 ms | **~102.7 MiB/s** | **~821 Mbps** |
-| **Warm mid-file seek** (16 MiB at 50% offset) | 16 MiB | ~130 ms | **~79.4 MiB/s** | **~635 Mbps** |
-| **Warm sustained stream** (32–160 MiB from RAM / NVMe) | 128 MiB | ~140 ms | **~145.2 MiB/s** | **~1,161 Mbps** |
-| **4 concurrent warm streams** (32 MiB each) | 128 MiB total | ~230 ms max | **~202.2 MiB/s** | **~1,618 Mbps aggregate** |
-| **8 concurrent warm streams** (32 MiB each) | 256 MiB total | ~490 ms max | **~338.2 MiB/s** | **~2,706 Mbps aggregate** |
+| **Warm start** (0–32 MiB from RAM / NVMe) | 32 MiB | **~99 ms** | **~153.4 MiB/s** | **~1,227 Mbps** |
+| **Warm mid-file seek** (16 MiB at 50% offset) | 16 MiB | **~67 ms** | **~144.1 MiB/s** | **~1,153 Mbps** |
+| **Warm sustained stream** (32–160 MiB from RAM / NVMe) | 128 MiB | **~74 ms** | **~259.1 MiB/s** | **~2,072 Mbps** |
+| **4 concurrent warm streams** (32 MiB each) | 128 MiB total | **~147 ms max** | **~262.3 MiB/s** | **~2,098 Mbps aggregate** |
+| **8 concurrent warm streams** (32 MiB each) | 256 MiB total | **~174 ms max** | **~458.9 MiB/s** | **~3,671 Mbps aggregate** |
 
 **Key takeaways:**
 
-- **The plugin and Bloem Server are not the bottleneck:** warm single-stream reads reach ~1.16 Gbps (~145 MiB/s), warm starts and mid-file seeks deliver ~635–821 Mbps at ~130 ms TTFB, and 8 concurrent streams scale to ~2.71 Gbps aggregate (~338 MiB/s) from a single client.
+- **The plugin and Bloem Server are not the bottleneck:** warm single-stream reads reach **~2.07 Gbps (~259 MiB/s)**, warm starts and mid-file seeks deliver **~1.15–1.23 Gbps at ~67–99 ms TTFB**, and 8 concurrent streams scale to **~3.67 Gbps aggregate (~459 MiB/s)** at ~174 ms max TTFB from a single client.
 - **Cold playback speed follows your Usenet providers and read-ahead:** cold starts (~190 ms TTFB) and cold mid-file seeks (~840 ms TTFB) sustain ~53–104 Mbps on pooled US backbones — comfortably ahead of 1080p WEB-DL (~5–15 Mbps) and typical 4K streams (~20–50 Mbps).
 - **High-bitrate 4K remuxes (60–90+ Mbps):** pool multiple fast Usenet backbones at equal priority, keep `INFINIDYSK__PERFORMANCE__READ_AHEAD_MB` at `80–150` MiB, and back Infinidysk's disk cache with NVMe SSD so seeks and repeated reads stay warm.
 
