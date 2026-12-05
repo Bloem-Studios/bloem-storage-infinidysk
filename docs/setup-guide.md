@@ -345,6 +345,18 @@ The table below shows real end-to-end measurements through the full Bloem playba
 - **Cold playback speed follows your Usenet providers and read-ahead:** cold starts (~190 ms TTFB) and cold mid-file seeks (~840 ms TTFB) sustain ~53–104 Mbps on pooled US backbones — comfortably ahead of 1080p WEB-DL (~5–15 Mbps) and typical 4K streams (~20–50 Mbps).
 - **High-bitrate 4K remuxes (60–90+ Mbps):** pool multiple fast Usenet backbones at equal priority, keep `INFINIDYSK__PERFORMANCE__READ_AHEAD_MB` at `80–150` MiB, and back Infinidysk's disk cache with NVMe SSD so seeks and repeated reads stay warm.
 
+### Sizing for 1 Gbps vs 10 Gbps (Direct Play)
+
+On high-bandwidth pipes, concurrent **Direct Play** capacity is usually bounded by **Usenet backbone speed**, **Infinidysk's read-ahead RAM pool** (`READ_AHEAD_MEMORY_MB / READ_AHEAD_MB`), and **per-process gRPC/HTTP concurrency** before the NIC saturates (transcoded streams are capped by GPU transcode nodes first):
+
+| Link / Profile | 1080p WEB-DL (10–15 Mbps) | 4K WEB-DL (25–30 Mbps) | 4K UHD Remux (60–80 Mbps) | Suggested Tuning |
+| --- | --- | --- | --- | --- |
+| **1 Gbps (~940 Mbps usable)** | ~60–90 streams | ~30–35 streams | ~11–15 streams | `max_concurrent_reads: 64`, `READ_AHEAD_MB=60–80`, `READ_AHEAD_MEMORY_MB=3072–4096`, `MEMORY_CACHE_MB=4096` |
+| **10 Gbps — Cold Usenet** *(pooled backbones, ~2–4 Gbps)* | ~150–300 streams | ~70–140 streams | ~25–55 streams | `max_concurrent_reads: 128–256`, `READ_AHEAD_MB=40–80`, `READ_AHEAD_MEMORY_MB=16384–32768`, NVMe disk cache |
+| **10 Gbps — Warm Cache** *(single Bloem node, ~5–7 Gbps)* | ~350–600 streams | ~170–260 streams | ~65–110 streams | `max_concurrent_reads: 128–256` (pool keeps 128 idle HTTP connections/host); add a second Bloem API node to saturate the full 10 Gbps |
+
+> **Rule of thumb for distinct cold streams:** `INFINIDYSK__PERFORMANCE__READ_AHEAD_MEMORY_MB / INFINIDYSK__PERFORMANCE__READ_AHEAD_MB` sets how many distinct uncached streams can hold a full read-ahead buffer simultaneously (for example, `3072 / 80 ≈ 38` streams on a 16 GiB host, or `16384 / 60 ≈ 270` streams on a 64 GiB host). Shared/warm titles served from RAM or NVMe cache do not consume extra NNTP bandwidth.
+
 ### Performance tuning guidelines
 
 | Lever | Where | Guidance |
