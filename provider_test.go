@@ -181,7 +181,33 @@ func (s *fakeReadStream) SendHeader(metadata.MD) error   { return nil }
 func (s *fakeReadStream) SetTrailer(metadata.MD)         {}
 func (s *fakeReadStream) SendMsg(any) error              { return nil }
 func (s *fakeReadStream) RecvMsg(any) error              { return nil }
-func (s *fakeReadStream) Send(chunk *pb.ReadChunk) error { s.chunks = append(s.chunks, chunk); return nil }
+func (s *fakeReadStream) Send(chunk *pb.ReadChunk) error {
+	// Mirror real gRPC ServerStream.Send, which marshals the message before returning.
+	cp := &pb.ReadChunk{
+		Offset: chunk.Offset,
+		Data:   append([]byte(nil), chunk.Data...),
+		Eof:    chunk.Eof,
+	}
+	s.chunks = append(s.chunks, cp)
+	return nil
+}
+
+type discardReadStream struct {
+	grpc.ServerStream
+	ctx   context.Context
+	bytes int64
+}
+
+func (s *discardReadStream) Context() context.Context     { return s.ctx }
+func (s *discardReadStream) SetHeader(metadata.MD) error  { return nil }
+func (s *discardReadStream) SendHeader(metadata.MD) error { return nil }
+func (s *discardReadStream) SetTrailer(metadata.MD)       {}
+func (s *discardReadStream) SendMsg(any) error            { return nil }
+func (s *discardReadStream) RecvMsg(any) error            { return nil }
+func (s *discardReadStream) Send(chunk *pb.ReadChunk) error {
+	s.bytes += int64(len(chunk.Data))
+	return nil
+}
 
 func TestConfigValidation(t *testing.T) {
 	valid := Config{
@@ -651,6 +677,108 @@ func TestMultipleProvidersMirroredAndSubstituteOnSameInfinidysk(t *testing.T) {
 		}
 		if len(stream.chunks) != 1 || !bytes.Equal(stream.chunks[0].Data, tc.expect) {
 			t.Fatalf("payload mismatch for %s", tc.src)
+		}
+	}
+}
+
+func TestLookupIndexedNegativeCachesMissingUUIDAndScalesIdlePool(t *testing.T) {
+	fake := newFakeInfinidysk(t)
+	cfg, err := Config{
+		SourceID:           "perf_test",
+		BaseURL:            fake.server.URL,
+		APIKey:             testKey,
+		WebDAVUser:         testUser,
+		WebDAVPassword:     testPass,
+		AllowInsecureHTTP:  true,
+		MaxConcurrentReads: 256,
+		IndexTTLSeconds:    60,
+	}.Normalize()
+	if err != nil {
+		t.Fatalf("Normalize: %v", err)
+	}
+	c := NewClient(cfg, nil)
+	defer c.Close()
+	if c.transport.MaxIdleConnsPerHost != 256 || c.transport.MaxIdleConns != 256 {
+		t.Fatalf("expected idle pool scaled to 256, got perHost=%d total=%d", c.transport.MaxIdleConnsPerHost, c.transport.MaxIdleConns)
+	}
+
+	missingID := "0190dead-beef-7000-8000-000000000404"
+	ctx := context.Background()
+	if _, err := c.LookupIndexed(ctx, missingID); err != ErrNotFound {
+		t.Fatalf("first lookup: got %v want ErrNotFound", err)
+	}
+	callsAfterFirst := fake.getFileCalls.Load() + fake.indexCalls.Load()
+	for i := 0; i < 10; i++ {
+		if _, err := c.LookupIndexed(ctx, missingID); err != ErrNotFound {
+			t.Fatalf("repeat lookup %d: got %v want ErrNotFound", i, err)
+		}
+	}
+	if got := fake.getFileCalls.Load() + fake.indexCalls.Load(); got != callsAfterFirst {
+		t.Fatalf("negative cache missed: api calls grew from %d to %d", callsAfterFirst, got)
+	}
+}
+
+func BenchmarkShardedIDPath(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		p, err := ShardedIDPath(testUUID1)
+		if err != nil || len(p) != 52 {
+			b.Fatalf("unexpected: %q %v", p, err)
+		}
+	}
+}
+
+func BenchmarkRead2MiB(b *testing.B) {
+	const fileSize = 4 << 20
+	payload := make([]byte, fileSize)
+	for i := range payload {
+		payload[i] = byte(i)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rng := strings.TrimPrefix(r.Header.Get("Range"), "bytes=")
+		sStr, eStr, _ := strings.Cut(rng, "-")
+		start, _ := strconv.ParseInt(sStr, 10, 64)
+		end, _ := strconv.ParseInt(eStr, 10, 64)
+		slice := payload[start : end+1]
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, fileSize))
+		w.Header().Set("Content-Length", strconv.Itoa(len(slice)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(slice)
+	}))
+	defer srv.Close()
+
+	cfg, err := Config{
+		SourceID:          "bench",
+		BaseURL:           srv.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		AllowInsecureHTTP: true,
+	}.Normalize()
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := NewProvider(cfg, nil)
+	defer p.Close()
+
+	entryID, _ := encodeFileEntryID(testUUID1, "bench.mkv")
+	rev := fileRevision(testUUID1, fileSize)
+	req := &pb.ReadRequest{
+		SourceId:         "bench",
+		EntryId:          entryID,
+		ExpectedRevision: rev,
+		Offset:           0,
+		Length:           2 << 20,
+	}
+	ctx := context.Background()
+
+	b.SetBytes(2 << 20)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		stream := &discardReadStream{ctx: ctx}
+		if err := p.Read(req, stream); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

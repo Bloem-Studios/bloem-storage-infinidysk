@@ -2,9 +2,9 @@ package infinidysk
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +21,10 @@ const (
 	apiRequestTimeout    = 30 * time.Second
 	indexPageSize        = 1000
 	maxIndexPages        = 200 // up to 200k files in one index refresh
+	maxMissingCacheSize  = 10000
+	defaultIdleConns     = 128
+	transportReadBuf     = 256 << 10
+	transportWriteBuf    = 64 << 10
 )
 
 var (
@@ -55,13 +59,15 @@ type apiSingleFile struct {
 
 // Client talks to one Infinidysk server over HTTP keep-alive connections.
 type Client struct {
-	cfg       NormalizedConfig
-	transport *http.Transport
-	apiClient *http.Client
-	readSem   chan struct{}
+	cfg             NormalizedConfig
+	basicAuthHeader string
+	transport       *http.Transport
+	apiClient       *http.Client
+	readSem         chan struct{}
 
 	indexMu      sync.Mutex
 	indexByID    map[string]APIFileEntry
+	missingByID  map[string]struct{}
 	indexExpires time.Time
 	indexFlight  *indexRefresh
 }
@@ -75,17 +81,20 @@ type indexRefresh struct {
 func NewClient(cfg NormalizedConfig, customTransport *http.Transport) *Client {
 	tr := customTransport
 	if tr == nil {
+		idleConns := max(defaultIdleConns, cfg.MaxConcurrentReads)
 		tr = &http.Transport{
 			Proxy: http.ProxyFromEnvironment,
 			DialContext: (&net.Dialer{
 				Timeout:   10 * time.Second,
 				KeepAlive: 30 * time.Second,
 			}).DialContext,
-			MaxIdleConns:          128,
-			MaxIdleConnsPerHost:   128,
+			MaxIdleConns:          idleConns,
+			MaxIdleConnsPerHost:   idleConns,
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 30 * time.Second,
+			ReadBufferSize:        transportReadBuf,
+			WriteBufferSize:       transportWriteBuf,
 			DisableCompression:    true,
 		}
 	}
@@ -98,9 +107,11 @@ func NewClient(cfg NormalizedConfig, customTransport *http.Transport) *Client {
 		}
 		return nil
 	}
+	authHeader := "Basic " + base64.StdEncoding.EncodeToString([]byte(cfg.WebDAVUser+":"+cfg.WebDAVPassword))
 	return &Client{
-		cfg:       cfg,
-		transport: tr,
+		cfg:             cfg,
+		basicAuthHeader: authHeader,
+		transport:       tr,
 		apiClient: &http.Client{
 			Transport:     tr,
 			CheckRedirect: checkRedirect,
@@ -121,7 +132,16 @@ func ShardedIDPath(id string) (string, error) {
 	if !isUUID(id) {
 		return "", errors.New("invalid item uuid")
 	}
-	return fmt.Sprintf("/.ids/%c/%c/%c/%c/%c/%s", id[0], id[1], id[2], id[3], id[4], id), nil
+	// "/.ids/" (6) + "x/x/x/x/x/" (10) + uuid (36) = 52 bytes
+	var buf [52]byte
+	copy(buf[:6], "/.ids/")
+	buf[6], buf[7] = id[0], '/'
+	buf[8], buf[9] = id[1], '/'
+	buf[10], buf[11] = id[2], '/'
+	buf[12], buf[13] = id[3], '/'
+	buf[14], buf[15] = id[4], '/'
+	copy(buf[16:], id)
+	return string(buf[:]), nil
 }
 
 // ListDir queries GET /api/v1/files for one directory page.
@@ -163,35 +183,48 @@ func (c *Client) GetFile(ctx context.Context, id string) (APIFileEntry, error) {
 
 // LookupIndexed returns cached metadata for id in symlink-tree mode, refreshing
 // the full flat index with singleflight coalescing when expired, and falling back
-// to a single GetFile on cache miss.
+// to a single GetFile on cache miss (negatively caching confirmed 404s until the
+// next index TTL refresh so broken symlinks do not hammer the API).
 func (c *Client) LookupIndexed(ctx context.Context, id string) (APIFileEntry, error) {
 	if !isUUID(id) {
 		return APIFileEntry{}, ErrNotFound
 	}
-	if entry, ok := c.lookupCache(id); ok {
+	if entry, found, missing := c.lookupCache(id); found {
 		return entry, nil
+	} else if missing {
+		return APIFileEntry{}, ErrNotFound
 	}
 	if err := c.refreshIndex(ctx); err == nil {
-		if entry, ok := c.lookupCache(id); ok {
+		if entry, found, missing := c.lookupCache(id); found {
 			return entry, nil
+		} else if missing {
+			return APIFileEntry{}, ErrNotFound
 		}
 	}
 	entry, err := c.GetFile(ctx, id)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			c.storeMissing(id)
+		}
 		return APIFileEntry{}, err
 	}
 	c.storeOne(entry)
 	return entry, nil
 }
 
-func (c *Client) lookupCache(id string) (APIFileEntry, bool) {
+func (c *Client) lookupCache(id string) (APIFileEntry, bool, bool) {
 	c.indexMu.Lock()
 	defer c.indexMu.Unlock()
 	if c.indexByID == nil || time.Now().After(c.indexExpires) {
-		return APIFileEntry{}, false
+		return APIFileEntry{}, false, false
 	}
-	e, ok := c.indexByID[id]
-	return e, ok
+	if e, ok := c.indexByID[id]; ok {
+		return e, true, false
+	}
+	if _, miss := c.missingByID[id]; miss {
+		return APIFileEntry{}, false, true
+	}
+	return APIFileEntry{}, false, false
 }
 
 func (c *Client) storeOne(e APIFileEntry) {
@@ -205,6 +238,22 @@ func (c *Client) storeOne(e APIFileEntry) {
 		c.indexExpires = time.Now().Add(c.cfg.IndexTTL)
 	}
 	c.indexByID[e.ItemID] = e
+	delete(c.missingByID, e.ItemID)
+}
+
+func (c *Client) storeMissing(id string) {
+	c.indexMu.Lock()
+	defer c.indexMu.Unlock()
+	if c.indexByID == nil || time.Now().After(c.indexExpires) {
+		return
+	}
+	if len(c.missingByID) >= maxMissingCacheSize {
+		return
+	}
+	if c.missingByID == nil {
+		c.missingByID = make(map[string]struct{})
+	}
+	c.missingByID[id] = struct{}{}
 }
 
 func (c *Client) refreshIndex(ctx context.Context) error {
@@ -231,6 +280,7 @@ func (c *Client) refreshIndex(ctx context.Context) error {
 	c.indexMu.Lock()
 	if err == nil {
 		c.indexByID = byID
+		c.missingByID = nil
 		c.indexExpires = time.Now().Add(c.cfg.IndexTTL)
 	}
 	flight.err = err
@@ -296,8 +346,13 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 		<-c.readSem
 		return nil, ErrUnavailable
 	}
-	req.SetBasicAuth(c.cfg.WebDAVUser, c.cfg.WebDAVPassword)
-	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
+	req.Header.Set("Authorization", c.basicAuthHeader)
+	var rangeBuf [48]byte
+	rb := append(rangeBuf[:0], "bytes="...)
+	rb = strconv.AppendInt(rb, offset, 10)
+	rb = append(rb, '-')
+	rb = strconv.AppendInt(rb, offset+length-1, 10)
+	req.Header.Set("Range", string(rb))
 
 	resp, err := c.apiClient.Do(req)
 	if err != nil {
@@ -308,12 +363,17 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 		return nil, ErrUnavailable
 	}
 
+	drainAndClose := func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		<-c.readSem
+	}
+
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
 		start, end, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
 		if !ok || start != offset || end != offset+length-1 || total != expectedSize {
-			resp.Body.Close()
-			<-c.readSem
+			drainAndClose()
 			if ok && total != expectedSize {
 				return nil, ErrRevisionConflict
 			}
@@ -321,25 +381,20 @@ func (c *Client) OpenRange(ctx context.Context, id string, offset, length, expec
 		}
 	case http.StatusOK:
 		if offset != 0 || length != expectedSize || (resp.ContentLength >= 0 && resp.ContentLength != expectedSize) {
-			resp.Body.Close()
-			<-c.readSem
+			drainAndClose()
 			return nil, ErrRevisionConflict
 		}
 	case http.StatusRequestedRangeNotSatisfiable:
-		resp.Body.Close()
-		<-c.readSem
+		drainAndClose()
 		return nil, ErrRevisionConflict
 	case http.StatusNotFound:
-		resp.Body.Close()
-		<-c.readSem
+		drainAndClose()
 		return nil, ErrNotFound
 	case http.StatusUnauthorized, http.StatusForbidden:
-		resp.Body.Close()
-		<-c.readSem
+		drainAndClose()
 		return nil, ErrPermissionDenied
 	default:
-		resp.Body.Close()
-		<-c.readSem
+		drainAndClose()
 		return nil, ErrUnavailable
 	}
 

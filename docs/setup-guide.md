@@ -353,7 +353,7 @@ On high-bandwidth pipes, concurrent **Direct Play** capacity is usually bounded 
 | --- | --- | --- | --- | --- |
 | **1 Gbps (~940 Mbps usable)** | ~60–90 streams | ~30–35 streams | ~11–15 streams | `max_concurrent_reads: 64`, `READ_AHEAD_MB=60–80`, `READ_AHEAD_MEMORY_MB=3072–4096`, `MEMORY_CACHE_MB=4096` |
 | **10 Gbps — Cold Usenet** *(pooled backbones, ~2–4 Gbps)* | ~150–300 streams | ~70–140 streams | ~25–55 streams | `max_concurrent_reads: 128–256`, `READ_AHEAD_MB=40–80`, `READ_AHEAD_MEMORY_MB=16384–32768`, NVMe disk cache |
-| **10 Gbps — Warm Cache** *(single Bloem node, ~5–7 Gbps)* | ~350–600 streams | ~170–260 streams | ~65–110 streams | `max_concurrent_reads: 128–256` (pool keeps 128 idle HTTP connections/host); add a second Bloem API node to saturate the full 10 Gbps |
+| **10 Gbps — Warm Cache** *(single Bloem node, ~5–7 Gbps)* | ~350–600 streams | ~170–260 streams | ~65–110 streams | `max_concurrent_reads: 128–256` (HTTP keep-alive pool scales with `max_concurrent_reads`); add a second Bloem API node to saturate the full 10 Gbps |
 
 > **Rule of thumb for distinct cold streams:** `INFINIDYSK__PERFORMANCE__READ_AHEAD_MEMORY_MB / INFINIDYSK__PERFORMANCE__READ_AHEAD_MB` sets how many distinct uncached streams can hold a full read-ahead buffer simultaneously (for example, `3072 / 80 ≈ 38` streams on a 16 GiB host, or `16384 / 60 ≈ 270` streams on a 64 GiB host). Shared/warm titles served from RAM or NVMe cache do not consume extra NNTP bandwidth.
 

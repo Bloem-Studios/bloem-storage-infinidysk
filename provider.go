@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	pb "github.com/Bloem-Studios/bloem-plugin-sdk/pkg/pluginproto/bloem/plugin/v1"
 	"google.golang.org/grpc"
@@ -29,6 +30,13 @@ const (
 	maxReadChunkBytes = 128 * 1024
 	maxEntryIDBytes   = 1024
 )
+
+var readChunkPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, maxReadChunkBytes)
+		return &b
+	},
+}
 
 // Provider implements bloem.plugin.v1.StorageProvider against an Infinidysk
 // server, using direct HTTP Range reads and either Infinidysk's JSON explorer
@@ -512,7 +520,11 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 	}
 	defer body.Close()
 
-	buf := make([]byte, min(int64(maxReadChunkBytes), length))
+	bufPtr := readChunkPool.Get().(*[]byte)
+	defer readChunkPool.Put(bufPtr)
+	buf := *bufPtr
+
+	var chunk pb.ReadChunk
 	remaining := length
 	curOffset := offset
 	for remaining > 0 {
@@ -523,14 +535,12 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 		n, readErr := io.ReadFull(body, buf[:want])
 		if n > 0 {
 			remaining -= int64(n)
-			eof := remaining == 0
-			chunk := make([]byte, n)
-			copy(chunk, buf[:n])
-			if sendErr := stream.Send(&pb.ReadChunk{
-				Offset: curOffset,
-				Data:   chunk,
-				Eof:    eof,
-			}); sendErr != nil {
+			chunk.Offset = curOffset
+			chunk.Data = buf[:n]
+			chunk.Eof = remaining == 0
+			// gRPC marshals chunk synchronously inside Send, so reusing buf on
+			// the next iteration avoids allocating and copying 128 KiB per chunk.
+			if sendErr := stream.Send(&chunk); sendErr != nil {
 				return sendErr
 			}
 			curOffset += int64(n)

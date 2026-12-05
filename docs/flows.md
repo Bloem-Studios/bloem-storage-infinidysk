@@ -86,10 +86,10 @@ When a Bloem library combines primary disk folders with native Infinidysk fallba
 4. **HTTP `Range` GET:** The plugin sends `GET <base_url>/.ids/<c0>/<c1>/<c2>/<c3>/<c4>/<uuid>` with:
    - `Range: bytes=<offset>-<offset+length-1>`
    - `Authorization: Basic <base64(webdav_user:webdav_password)>`
-   - Connection-pooled `http.Transport` (`MaxIdleConnsPerHost: 128`, `IdleConnTimeout: 90s`, `ResponseHeaderTimeout: 30s`, `DisableCompression: true`).
+   - Connection-pooled `http.Transport` (`MaxIdleConnsPerHost: max(128, max_concurrent_reads)`, `ReadBufferSize: 256 KiB`, `IdleConnTimeout: 90s`, `ResponseHeaderTimeout: 30s`, `DisableCompression: true`) with precomputed Basic Auth header.
    - Same-origin redirect guard (cross-origin redirects are refused; max 5 hops).
 5. **Revision verification (`Content-Range`):** Before streaming the first byte, the plugin parses `Content-Range: bytes <start>-<end>/<total>` and verifies `<total>` equals the pinned `<bytes>` in `expected_revision` (and `<start>` matches `<offset>`). Any drift aborts with gRPC `FailedPrecondition` (`revision_conflict`) rather than mixing bytes across different versions.
-6. **Zero-copy chunked streaming:** The response body streams in `<= 128 KiB` `ReadChunk` messages directly back to Bloem Server, which writes them to the player's HTTP 206 socket or feeds `ffmpeg` on a Transcode Node. Bloem's `nativestorage.ReadAhead` prefetches 1 MiB blocks (3 ahead) so warm Infinidysk cache reads sustain ~99 MiB/s (~790 Mbps) per stream and >2 Gbps aggregate across concurrent streams (see [Measured end-to-end streaming performance](setup-guide.md#measured-end-to-end-streaming-performance)).
+6. **Pooled zero-copy chunked streaming:** The response body streams through a `sync.Pool` of `128 KiB` buffers directly into `ReadChunk` messages back to Bloem Server (over a 4 MiB per-stream / 16 MiB connection gRPC window), which writes them to the player's HTTP 206 socket or feeds `ffmpeg` on a Transcode Node. Bloem's `nativestorage.ReadAhead` prefetches pooled blocks so warm Infinidysk cache reads sustain ~99 MiB/s (~790 Mbps) per stream and >2 Gbps aggregate across concurrent streams (see [Measured end-to-end streaming performance](setup-guide.md#measured-end-to-end-streaming-performance)).
 
 ---
 
