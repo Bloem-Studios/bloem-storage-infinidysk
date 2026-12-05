@@ -16,8 +16,8 @@ For step-by-step installation and configuration, see the [Complete Setup Guide](
 | --- | --- | --- |
 | **Bloem Server (`silo-server`)** | Reader host(s) | Library catalog, viewer authorization, playback preflight, fallback hiding, scan orchestration, transcode relay. |
 | **`bloem.storage.infinidysk`** | Subprocess of Bloem Server | Implements `bloem.plugin.v1.StorageProvider` (`Describe`, `List`, `Stat`, `Read`). Talks directly to Infinidysk over pooled HTTP. |
-| **Infinidysk v2 (`MOUNT__FUSE=false`)** | Infinidysk host (`:3000`) | Exposes JSON explorer API (`/api/v1/files`) and immutable content-addressed byte endpoints (`/.ids/<5-level-shard>/<uuid>`), backed by RAM + NVMe caches and Usenet NNTP providers. |
-| **Arr / Harvester stack (optional)** | Writer host | Organizes completed Usenet imports into clean show/movie folders of symlinks pointing to `<link_target_prefix>/.ids/<shard>/<uuid>`. Uses a read-write WebDAV mount only for Arr move/delete semantics. |
+| **Infinidysk v2** | Infinidysk host (`:3000`) | Exposes JSON explorer API (`/api/v1/files`) and immutable content-addressed byte endpoints (`/.ids/<5-level-shard>/<uuid>`), backed by RAM + NVMe caches and Usenet NNTP providers. Runs with `MOUNT__FUSE=false` for Direct API mode (or unprivileged containers), or `MOUNT__FUSE=true` on a standard Docker Arr host so Arrs import symlinks directly. |
+| **Arr / Harvester stack (optional)** | Writer host | Organizes completed Usenet imports into clean show/movie folders of symlinks pointing to `<link_target_prefix>/.ids/<shard>/<uuid>`. Uses Infinidysk's built-in mount on standard Docker hosts (no rclone needed), or an optional Arr-only read-write WebDAV mount inside unprivileged containers without `/dev/fuse`. |
 | **Symlink mirror (optional)** | Reader host(s) | Periodically `rsync`s the tiny symlink tree (`/mnt/fallback/library`) from the writer host to reader hosts and bind-mounts it read-only into Bloem. **No FUSE mount exists on reader hosts.** |
 
 ---
@@ -101,7 +101,8 @@ When a Bloem library combines primary disk folders with native Infinidysk fallba
 | HTTP `404` on `/.ids/` or `/api/v1/files/{id}` | `NotFound` | Confirmed missing only on explicit `404`; directory listing gaps require 2 consecutive complete scans. |
 | `Content-Range` total size != `expected_revision` | `FailedPrecondition` | Aborts read cleanly; prevents corrupt byte mixing. |
 | HTTP `5xx`, timeout (`30s` header), TCP reset, DNS error | `Unavailable` | Triggers bounded scan/read retries without deleting catalog entries. |
-| Cross-origin redirect or symlink escaping `link_target_prefix` | `InvalidArgument` / skipped | Rejected before any network request is made. |
+| Cross-origin redirect or >5 redirects | `Unavailable` | Refused by `CheckRedirect` before following any cross-origin target. |
+| Symlink escaping `link_target_prefix` or malformed `/.ids/` shard | Skipped (`List`) / `FailedPrecondition` (`Stat`) | Rejected locally before any network request is made. |
 
 ### Security & Privacy Boundaries
 

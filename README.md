@@ -39,7 +39,7 @@ The plugin defines one configuration object, `connection` ("Infinidysk storage c
 | --- | --- | --- | --- |
 | `source_id` | no | `infinidysk` | Stable provider source ID (`^[A-Za-z0-9_-]{1,128}$`). |
 | `source_name` | no | `Infinidysk` | Display name shown in Bloem (at most 256 bytes). |
-| `base_url` | yes | — | Origin URL of the Infinidysk server (no userinfo, path, query, or fragment). |
+| `base_url` | yes | — | Base URL of the Infinidysk server (`https://` required unless `allow_insecure_http` is `true`; no userinfo, query, or fragment). |
 | `api_key` | yes | — | Secret Infinidysk `X-Api-Key` for `/api/v1/files`. |
 | `webdav_user` | yes | — | WebDAV Basic auth username for `/.ids/` byte reads. |
 | `webdav_password` | yes | — | Secret WebDAV Basic auth password. |

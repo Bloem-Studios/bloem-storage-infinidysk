@@ -41,13 +41,18 @@ Ceph or local media storage is **not required**. Choose the topology that matche
 
 ### 1.1 Recommended Infinidysk configuration
 
-Run Infinidysk with FUSE disabled (`INFINIDYSK__MOUNT__FUSE=false`) so all Bloem reads use HTTP `Range` requests against Infinidysk's RAM and NVMe caches:
+Configure Infinidysk for HTTP streaming with generous RAM and NVMe caches:
+
+- **Mode 1 (Direct API) or unprivileged containers without `/dev/fuse`:** set `INFINIDYSK__MOUNT__FUSE=false`.
+- **Mode 2 (Symlink-tree) with Sonarr/Radarr on a standard Docker host:** set `INFINIDYSK__MOUNT__FUSE=true` and `INFINIDYSK__MOUNT__DIR=/mnt/infinidysk` on the Arr host so Sonarr/Radarr import symlinks directly with zero rclone (see [docs/arr-nzb-setup.md](arr-nzb-setup.md)).
+- **Bloem Server reader hosts never run FUSE or rclone** in either mode — `bloem.storage.infinidysk` always reads directly over HTTP.
 
 ```env
-# Disable local FUSE inside the Infinidysk container
+# Set false for Direct API mode (Mode 1) or unprivileged containers;
+# set true on a standard Docker Arr host (see docs/arr-nzb-setup.md)
 INFINIDYSK__MOUNT__FUSE=false
 INFINIDYSK__IMPORTS__STRATEGY=symlinks
-INFINIDYSK__MOUNT__DIR=/mnt/fallback/dav
+INFINIDYSK__MOUNT__DIR=/mnt/infinidysk
 
 # Playback & cache tuning (adjust to available RAM and NVMe)
 INFINIDYSK__PERFORMANCE__PRESET=max_playback
@@ -61,6 +66,8 @@ INFINIDYSK__PERFORMANCE__DISK_CACHE_MAX_AGE_HOURS=168
 # Health & observability
 INFINIDYSK__HEALTH__ENABLED=true
 INFINIDYSK__HEALTH__AUTO_REPAIR=true
+# Keep unowned/harvester items flagged rather than auto-deleted on health failures
+INFINIDYSK__HEALTH__UNOWNED_ACTION=action_needed
 INFINIDYSK__METRICS__PROMETHEUS=true
 ```
 
@@ -147,7 +154,7 @@ In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into
 }
 ```
 
-> Verify the exact `checksum` against `checksums.txt` of the catalog release you are installing (for `linux/arm64` or `darwin/arm64`, use the matching platform checksum and run `./plugin-<os>-<arch> manifest` to populate the `manifest` object with `"checksum"` set to the binary's SHA-256).
+> Verify the exact `checksum` against `checksums.txt` of the catalog release you are installing (for `linux/arm64` or `darwin/arm64`, use the matching platform checksum and run `./plugin-<os>-<arch> manifest` to populate the `manifest` object with `"checksum"` set to the binary's SHA-256). Note that Bloem Server indexes pins by `(plugin_id, checksum)`, while the catalog `artifact_key` used in Step 4 includes the full 64-character SHA-256 (`GET /api/bloem/v2/admin/platform/native-storage/artifacts`).
 
 Enforce strict permissions and restart `silo-server` so the new approval is loaded:
 
@@ -161,9 +168,9 @@ docker compose restart silo-server
 
 ## Step 4: Install Native Infinidysk Source(s) in Bloem
 
-**In the Bloem Admin Web UI (easiest):** open **Plugins -> Storage -> Add source -> Set up Infinidysk**, choose **Direct API** (zero local mounts) or **Local symlink tree**, enter your Infinidysk URL, API key, and WebDAV credentials, pick Movies / TV Shows, and click **Install Infinidysk**.
+**In the Bloem Admin Web UI (easiest):** open **Integrations -> Plugins -> Storage -> Add source -> Set up Infinidysk**, choose **Direct API (/content, no local mounts)** or **Local symlink tree (Sonarr / Radarr / harvester)**, enter your Infinidysk server URL, API key, and WebDAV credentials, pick **Movies** and/or **TV Shows (Series)**, and click **Install Infinidysk**.
 
-**Or via the Platform Admin API (`curl`):** obtain a platform-scoped admin token:
+**Or via the Platform Admin API (`curl`):** obtain a platform-scoped admin token and check the exact catalog `artifact_key` (which uses the full 64-character SHA-256):
 
 ```sh
 # 1. Sign in as a platform administrator
@@ -176,6 +183,11 @@ PLAT_TOKEN=$(curl -fsS -X POST https://bloem.example/api/bloem/v2/admin/session 
   -H "Authorization: Bearer $USER_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"scope":"platform"}' | jq -r '.access_token // .token')
+
+# 3. Read the exact admitted catalog artifact_key for this host platform
+ARTIFACT_KEY=$(curl -fsS https://bloem.example/api/bloem/v2/admin/platform/native-storage/artifacts \
+  -H "Authorization: Bearer $PLAT_TOKEN" \
+  | jq -r '.artifacts[] | select(.plugin_id=="bloem.storage.infinidysk" and .catalog==true) | .artifact_key' | head -n1)
 ```
 
 ### Option A: Single source (Direct API or single Symlink tree)
@@ -184,27 +196,28 @@ PLAT_TOKEN=$(curl -fsS -X POST https://bloem.example/api/bloem/v2/admin/session 
 curl -fsS -X POST https://bloem.example/api/bloem/v2/admin/platform/native-storage/catalog/installations \
   -H "Authorization: Bearer $PLAT_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{
-    "artifact_key": "infinidysk-0.1.1-linux-amd64-b26d5992632f",
-    "provider_source_id": "infinidysk_tv",
-    "enabled": true,
-    "config": {
-      "connection": {
-        "source_id": "infinidysk_tv",
-        "source_name": "Infinidysk TV",
-        "base_url": "http://192.0.2.195:3000",
-        "api_key": "YOUR_INFINIDYSK_API_KEY",
-        "webdav_user": "YOUR_WEBDAV_USER",
-        "webdav_password": "YOUR_WEBDAV_PASSWORD",
-        "library_root": "/mnt/fallback/library/harvest-tv",
-        "link_target_prefix": "/mnt/fallback/dav",
-        "media_kinds": ["series"],
-        "allow_insecure_http": true,
-        "max_concurrent_reads": 64,
-        "index_ttl_seconds": 30
+  -d "{
+    \"artifact_key\": \"${ARTIFACT_KEY}\",
+    \"provider_source_id\": \"infinidysk_tv\",
+    \"root_entry_id\": \"root\",
+    \"enabled\": true,
+    \"config\": {
+      \"connection\": {
+        \"source_id\": \"infinidysk_tv\",
+        \"source_name\": \"Infinidysk TV\",
+        \"base_url\": \"http://192.0.2.195:3000\",
+        \"api_key\": \"YOUR_INFINIDYSK_API_KEY\",
+        \"webdav_user\": \"YOUR_WEBDAV_USER\",
+        \"webdav_password\": \"YOUR_WEBDAV_PASSWORD\",
+        \"library_root\": \"/mnt/fallback/library/harvest-tv\",
+        \"link_target_prefix\": \"/mnt/infinidysk\",
+        \"media_kinds\": [\"series\"],
+        \"allow_insecure_http\": true,
+        \"max_concurrent_reads\": 64,
+        \"index_ttl_seconds\": 30
       }
     }
-  }' | jq '{source_key, installation_id, enabled}'
+  }" | jq '.source | {source_key, installation_id, enabled}'
 ```
 
 *(For Mode 1 Direct API, omit `library_root` and `link_target_prefix` and set `"root_path": "/content"`.)*
@@ -244,7 +257,7 @@ curl -fsS -X PUT https://bloem.example/api/v2/admin/settings \
   -H "Authorization: Bearer $USER_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "settings": {
+    "values": {
       "bloem.fallback_roots": "[{\"library_id\":2,\"source_key\":\"<MIRROR_SOURCE_KEY>\",\"mirrors_prefix\":\"/mnt/primary-media\"},{\"library_id\":2,\"source_key\":\"<SUBSTITUTE_SOURCE_KEY>\"}]"
     }
   }'
@@ -270,11 +283,11 @@ Run through all five checks before retiring any legacy rclone FUSE mount on read
 
 1. **Scan runs completed cleanly (Postgres):**
    ```sql
-   SELECT location_id, state, created_at, completed_at
+   SELECT source_key, state, created_at, completed_at
    FROM bloem_storage_scan_runs
    ORDER BY created_at DESC LIMIT 10;
    ```
-   Expect `state = 'complete'` for every fallback location.
+   Expect `state = 'complete'` for every Infinidysk source.
 
 2. **Files cataloged with expected `probe_source` and linked to episodes/movies:**
    ```sql
@@ -327,7 +340,7 @@ Run through all five checks before retiring any legacy rclone FUSE mount on read
 | Symptom | Likely Cause | Fix |
 | --- | --- | --- |
 | `artifact_rejected` on install | Missing or mismatched SHA-256 in `BLOEM_NATIVE_STORAGE_APPROVALS`, or file mode/owner rejected | Verify exact SHA-256, `root:root` ownership, `0400` permissions, no symlinks in path, and restart `silo-server`. |
-| `platform_setting_required` (HTTP 403) | Org-admin token used with `library_root` or `link_target_prefix` | Use a platform-scoped admin token (`/api/bloem/v2/admin/session` with `{"scope":"platform"}`). |
+| `platform_setting_required` (HTTP 403) or `not_found` (HTTP 404) | Organization-admin scope used for Infinidysk catalog install/upgrade or `library_root` / `link_target_prefix` | Use a platform-scoped admin token (`/api/bloem/v2/admin/session` with `{"scope":"platform"}`) against `/api/bloem/v2/admin/platform/native-storage/...`. |
 | `/browse` returns empty list in Mode 2 | `library_root` not bind-mounted into Bloem container, or symlink targets do not start with `link_target_prefix + "/.ids/"` | Check `ls -l` inside the Bloem container and confirm `link_target_prefix` matches `readlink` output. |
 | Scan completes with `0` files | Symlink UUID not present in Infinidysk `/api/v1/files` index, or `media_kinds` excludes library type | Confirm `media_kinds` includes `"series"`/`"movie"`, and check `GET /api/v1/files` returns the file's `item_id`. |
 | `HTTP 401` / `PermissionDenied` on `Read` | Wrong `webdav_user` / `webdav_password` (note: `/api/v1/files` uses `api_key`, while `/.ids/` uses WebDAV Basic auth) | Verify `curl -u user:pass -I http://<infinidysk>:3000/.ids/...` returns `HTTP 200`. |

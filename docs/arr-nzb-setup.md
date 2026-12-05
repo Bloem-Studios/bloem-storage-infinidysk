@@ -32,7 +32,7 @@ INFINIDYSK__MOUNT__DIR=/mnt/infinidysk
 # Categories accepted on Infinidysk's SABnzbd-compatible API
 INFINIDYSK__SAB__CATEGORIES='["tv", "movies"]'
 
-# Usenet providers & performance caches (adjust for your host)
+# Usenet providers & performance caches (configure providers in Web UI or INFINIDYSK__PROVIDERS)
 INFINIDYSK__PERFORMANCE__PRESET=max_playback
 INFINIDYSK__PERFORMANCE__MEMORY_CACHE_MB=4096
 INFINIDYSK__PERFORMANCE__READ_AHEAD_MB=80
@@ -41,6 +41,8 @@ INFINIDYSK__PERFORMANCE__DISK_CACHE_ENABLED=true
 INFINIDYSK__PERFORMANCE__DISK_CACHE_GB=120
 INFINIDYSK__HEALTH__ENABLED=true
 INFINIDYSK__HEALTH__AUTO_REPAIR=true
+# Recommended if you also import unowned/harvester jobs alongside Arrs
+INFINIDYSK__HEALTH__UNOWNED_ACTION=action_needed
 ```
 
 Note the three credentials you will need from Infinidysk:
@@ -168,7 +170,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 ## Step 4: Configure Prowlarr (Newznab Indexers)
 
 1. Open Prowlarr (`:9696`) -> **Indexers -> Add Indexer** and add your Usenet Newznab indexers with their API keys and daily query/grab limits.
-2. Go to **Settings -> Apps -> Add Application** and add both **Sonarr** (`http://sonarr:8989`, sync categories `5030, 5040`) and **Radarr** (`http://radarr:7878`, sync categories `2030, 2040`) with **Sync Level: Full Sync**.
+2. Go to **Settings -> Apps -> Add Application** and add both **Sonarr** (`http://sonarr:8989`, sync TV categories such as `5000` or `5030, 5040`) and **Radarr** (`http://radarr:7878`, sync Movie categories such as `2000` or `2030, 2040`) with **Sync Level: Full Sync**.
 3. Click **Sync App Indexers** and verify each indexer passes its test in Sonarr and Radarr.
 
 ---
@@ -177,7 +179,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 
 1. **Same host as Bloem:** bind `/mnt/library:/mnt/library:ro` into `silo-server`.
 2. **Separate Bloem reader host:** mirror `/mnt/library` to the reader host every 60 seconds with `rsync -a --delete` (only symlinks are copied — a few KB!) and bind `/mnt/library:/mnt/library:ro` into `silo-server`.
-3. In Bloem Admin (**Plugins -> Storage -> Add source -> Infinidysk**), select **Local symlink tree**, set:
+3. In Bloem Admin (**Integrations -> Plugins -> Storage -> Add source -> Set up Infinidysk**), select **Local symlink tree (Sonarr / Radarr / harvester)**, set:
    - `library_root`: `/mnt/library/tv-shows` (and a second source for `/mnt/library/movies`)
    - `link_target_prefix`: `/mnt/infinidysk` *(must match `INFINIDYSK__MOUNT__DIR`)*
 4. Attach the sources either as **pure Infinidysk primary libraries (zero Ceph / zero disk mounts)** or as **hidden `bloem.fallback_roots`** (see [Complete Setup Guide](setup-guide.md)).
