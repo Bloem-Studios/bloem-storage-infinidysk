@@ -10,14 +10,14 @@ Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://githu
 ## Documentation
 
 - **[Complete System Setup Guide](docs/setup-guide.md)** — step-by-step setup for Infinidysk, firewall rules, Pure/Hybrid/Fallback topologies, Direct API & Symlink-tree modes, approval pinning, `bloem.fallback_roots`, live verification, performance tuning, and troubleshooting.
-- **[NZB & Sonarr / Radarr / Prowlarr Setup Guide](docs/arr-nzb-setup.md)** — complete walkthrough for Prowlarr indexers, Infinidysk's SABnzbd API, writer-only read-write WebDAV (`rclone --links`), Remote Path Mapping, Docker Compose, and zero-Usenet-burn Arr Media Management settings (with flow diagram).
+- **[NZB & Sonarr / Radarr / Prowlarr Setup Guide](docs/arr-nzb-setup.md)** — complete walkthrough for Prowlarr indexers, Infinidysk's SABnzbd API, native symlink imports (no rclone required), Docker Compose, and zero-Usenet-burn Arr Media Management settings (with flow diagram).
 - **[Architecture & Protocol Flows](docs/flows.md)** — detailed system topology, scan & zero-read mirroring flow, revision-pinned HTTP `Range` read flow, error mapping, and security boundaries (with SVG diagrams).
 
 ## What it does (and does not do)
 
 - **Direct HTTP metadata & byte reads:** lists files via Infinidysk's JSON explorer API (`GET /api/v1/files`, `GET /api/v1/files/{id}` with `X-Api-Key`) and streams exact byte ranges straight from immutable content-addressed `/.ids/<5-level-shard>/<uuid>` endpoints using WebDAV Basic auth.
 - **No rclone or FUSE on reader hosts:** eliminates stale FUSE mounts, double buffering, VFS cache disk churn, and hung kernel lookups.
-- **Revision-pinned streaming:** every `Read` validates `Content-Range` total length against the scanned `size:<bytes>` revision before streaming 128 KiB gRPC chunks (`revision_pinned_reads: true`).
+- **Revision-pinned streaming:** every `Read` validates `Content-Range` total length against the scanned `infinidysk-v1:<uuid>:<bytes>` revision before streaming 128 KiB gRPC chunks (`revision_pinned_reads: true`).
 - **Read-only & locked down:** never writes, deletes, or modifies Infinidysk data; refuses cross-origin redirects; rejects symlink traversal outside `link_target_prefix`; never logs or returns secrets.
 
 ## Two directory-layout modes & three deployment topologies

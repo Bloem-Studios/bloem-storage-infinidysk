@@ -1,22 +1,21 @@
 # NZB & Sonarr / Radarr / Prowlarr Setup Guide
 
-This guide details how to wire **Prowlarr**, **Sonarr**, **Radarr**, and **Infinidysk** together so NZB grabs automatically import as organized symlinks that `bloem.storage.infinidysk` streams directly over HTTP — with **zero local media downloads** and **zero rclone/FUSE mounts on Bloem reader hosts**.
+This guide details how to wire **Prowlarr**, **Sonarr**, **Radarr**, and **Infinidysk** together so NZB grabs automatically import as organized symlinks that `bloem.storage.infinidysk` streams directly over HTTP — with **zero local media downloads**, **no rclone required**, and **zero FUSE mounts on Bloem reader hosts**.
 
 ![NZB grab to Bloem playback flow](images/arr-nzb-import-flow.svg)
 
-> Works for **all three topologies** ([Pure Infinidysk with no Ceph](setup-guide.md#choosing-your-deployment-topology), Hybrid, or Hidden Fallback). Only the Arr writer host runs a tiny read-write rclone WebDAV mount for import moves; Bloem reader hosts never mount WebDAV.
+> Works for **all three topologies** ([Pure Infinidysk with no Ceph](setup-guide.md#choosing-your-deployment-topology), Hybrid, or Hidden Fallback).
 
 ---
 
-## Why This Layout Works
+## How the NZB -> Bloem Pipeline Works
 
-1. **Infinidysk emulates SABnzbd:** Sonarr and Radarr submit NZBs to Infinidysk (`infinidysk:3000`) exactly like SABnzbd. Instead of downloading multi-gigabyte video files to disk, Infinidysk verifies NNTP article availability and creates a lightweight completed symlink under `completed-symlinks/<category>/<job>/`.
-2. **Why the Arr writer host needs `rclone --links` (read-write):**
-   - WebDAV has no native symlink type, so Infinidysk serves each completed link as `<filename>.rclonelink` containing the target path `/mnt/fallback/dav/.ids/<5-level-shard>/<uuid>`.
-   - Mounting Infinidysk's WebDAV with `rclone mount --links` translates `*.rclonelink` into real POSIX symlinks.
-   - When Sonarr or Radarr imports from a SABnzbd client, it **moves** the file: it writes a new symlink into `/mnt/fallback/library/...` copying the literal target string (`/mnt/fallback/dav/.ids/...`) and then **deletes** the completed link in Infinidysk. A read-only mount returns `EROFS` and fails every import.
-   - Binding a dedicated read-write mount (`/mnt/fallback-rw/dav`) **only** into Sonarr/Radarr with a **Remote Path Mapping** (`/mnt/fallback/dav/` -> `/mnt/fallback-rw/dav/`) lets imports delete the completed link while keeping every library symlink target clean at `/mnt/fallback/dav/.ids/...`.
-3. **Why Bloem reader hosts need zero FUSE:** `bloem.storage.infinidysk` only reads the symlink target string with `os.Readlink()`, strips `link_target_prefix` (`/mnt/fallback/dav`), and fetches bytes directly from `http://<infinidysk>:3000/.ids/<shard>/<uuid>` over HTTP `Range` requests.
+1. **Infinidysk emulates SABnzbd:** Sonarr and Radarr submit NZBs to Infinidysk (`infinidysk:3000`) just like SABnzbd. Instead of downloading multi-gigabyte video files to disk, Infinidysk verifies NNTP article availability and creates a lightweight completed symlink under `<mount_dir>/completed-symlinks/<category>/<job>/`.
+2. **Sonarr & Radarr import symlinks directly (no rclone needed):**
+   - On a standard Docker host, Infinidysk exposes its virtual filesystem locally (`INFINIDYSK__MOUNT__FUSE=true` with `/dev/fuse`) to Sonarr and Radarr on the Arr host.
+   - When Sonarr or Radarr imports a completed job, it moves the symlink into `/mnt/library/...`, keeping the literal target string (`<mount_dir>/.ids/<5-level-shard>/<uuid>`) without reading any video bytes.
+   - *(Only if your Arr host runs inside a restricted unprivileged container without `/dev/fuse`, see the [optional WebDAV fallback section](#optional-unprivileged-containers-without-devfuse) at the bottom.)*
+3. **Bloem Server runs zero FUSE and zero rclone:** `bloem.storage.infinidysk` only reads symlink target strings from `/mnt/library` via `os.Readlink()`, strips `link_target_prefix` (matching `INFINIDYSK__MOUNT__DIR`), reads sizes from `/api/v1/files`, and streams bytes directly from `http://<infinidysk>:3000/.ids/<shard>/<uuid>` over HTTP `Range` requests.
 
 ---
 
@@ -25,10 +24,10 @@ This guide details how to wire **Prowlarr**, **Sonarr**, **Radarr**, and **Infin
 In your Infinidysk `.env` (or container environment):
 
 ```env
-# Serve via WebDAV + JSON API only (no FUSE inside Infinidysk)
-INFINIDYSK__MOUNT__FUSE=false
+# Built-in mount on the Arr host so Sonarr/Radarr see completed symlinks directly (no rclone!)
+INFINIDYSK__MOUNT__FUSE=true
 INFINIDYSK__IMPORTS__STRATEGY=symlinks
-INFINIDYSK__MOUNT__DIR=/mnt/fallback/dav
+INFINIDYSK__MOUNT__DIR=/mnt/infinidysk
 
 # Categories accepted on Infinidysk's SABnzbd-compatible API
 INFINIDYSK__SAB__CATEGORIES='["tv", "movies"]'
@@ -46,85 +45,14 @@ INFINIDYSK__HEALTH__AUTO_REPAIR=true
 
 Note the three credentials you will need from Infinidysk:
 - **Infinidysk API key** (`X-Api-Key`) — for `bloem.storage.infinidysk` (`api_key`)
-- **WebDAV username & password** — for `bloem.storage.infinidysk` (`webdav_user` / `webdav_password`) and the writer host's `rclone.conf`
+- **WebDAV username & password** — for `bloem.storage.infinidysk` (`webdav_user` / `webdav_password` for `/.ids/` HTTP Range reads)
 - **SABnzbd API key** (`sab_api_key`) — for Sonarr and Radarr's download client
 
 ---
 
-## Step 2: Set Up the Read-Write WebDAV Mount (Writer Host Only)
+## Step 2: Docker Compose for Infinidysk + Prowlarr + Sonarr + Radarr
 
-Run this **only** on the host running Sonarr and Radarr (never on dedicated Bloem reader hosts).
-
-### 2.1 Install rclone & write `/etc/rclone-fallback/rclone.conf` (`0600 root:root`)
-
-Use `rclone` v1.76+ (must support `--links`):
-
-```ini
-[fallback-dav]
-type = webdav
-url = http://192.0.2.195:3000/
-vendor = other
-user = YOUR_WEBDAV_USER
-pass = <output of: rclone obscure ->
-```
-
-Verify connectivity:
-
-```sh
-rclone lsd fallback-dav: --config /etc/rclone-fallback/rclone.conf
-# Expected directories: .ids, completed-symlinks, content, nzbs
-```
-
-### 2.2 Create directories & systemd unit `fallback-dav-rw.service`
-
-Create `/mnt/fallback-rw/dav` and `/mnt/fallback/library/{tv-shows,movies}` (owned by the UID/GID Sonarr & Radarr run as, e.g. `1000:1000`):
-
-```ini
-# /etc/systemd/system/fallback-dav-rw.service (writer host ONLY)
-[Unit]
-Description=Read-write rclone WebDAV mount of Infinidysk for Sonarr/Radarr imports
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-Type=notify
-ExecStartPre=-/bin/sh -c 'findmnt -rn -t fuse.rclone -M /mnt/fallback-rw/dav >/dev/null && /bin/fusermount3 -uz /mnt/fallback-rw/dav || true'
-ExecStart=/usr/bin/rclone mount fallback-dav: /mnt/fallback-rw/dav \
-  --config /etc/rclone-fallback/rclone.conf \
-  --allow-other \
-  --links \
-  --umask 022 \
-  --vfs-cache-mode off \
-  --buffer-size 4M \
-  --vfs-read-chunk-size 8M \
-  --vfs-read-chunk-size-limit 64M \
-  --dir-cache-time 30s \
-  --poll-interval 0 \
-  --contimeout 5s \
-  --timeout 30s \
-  --low-level-retries 2 \
-  --attr-timeout 30s \
-  --no-checksum
-ExecStop=/bin/fusermount3 -uz /mnt/fallback-rw/dav
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable and start it:
-
-```sh
-systemctl daemon-reload
-systemctl enable --now fallback-dav-rw.service
-```
-
-> **Infinidysk enforces write scope server-side:** even through a read-write mount, Infinidysk permits deleting completed symlinks (`completed-symlinks/...`) and managing queued NZBs (`nzbs/...`), while refusing deletion of content objects (`403`).
-
----
-
-## Step 3: Docker Compose for Infinidysk + Prowlarr + Sonarr + Radarr
+Create `/mnt/infinidysk` and `/mnt/library/{tv-shows,movies}` owned by the UID/GID Sonarr & Radarr run as (e.g. `1000:1000`):
 
 ```yaml
 name: infinidysk-arrs
@@ -134,10 +62,17 @@ services:
     image: ghcr.io/infinidysk/infinidysk-next:v2.0.0
     restart: unless-stopped
     env_file: .env
+    devices:
+      - /dev/fuse:/dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
     ports:
       - "3000:3000"
     volumes:
       - ./infinidysk:/config
+      - /mnt/infinidysk:/mnt/infinidysk:rshared
 
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
@@ -162,8 +97,8 @@ services:
       - "8989:8989"
     volumes:
       - ./sonarr:/config
-      - /mnt/fallback/library:/mnt/fallback/library
-      - /mnt/fallback-rw:/mnt/fallback-rw:rslave
+      - /mnt/library:/mnt/library
+      - /mnt/infinidysk:/mnt/infinidysk:rslave
 
   radarr:
     image: lscr.io/linuxserver/radarr:latest
@@ -176,17 +111,17 @@ services:
       - "7878:7878"
     volumes:
       - ./radarr:/config
-      - /mnt/fallback/library:/mnt/fallback/library
-      - /mnt/fallback-rw:/mnt/fallback-rw:rslave
+      - /mnt/library:/mnt/library
+      - /mnt/infinidysk:/mnt/infinidysk:rslave
 ```
 
-> Notice `:rslave` on `/mnt/fallback-rw`: if `fallback-dav-rw.service` restarts on the host, the remount propagates automatically into Sonarr and Radarr without restarting the containers.
+> `:rshared` on Infinidysk + `:rslave` on Sonarr/Radarr ensures the mount propagates into Sonarr and Radarr cleanly across restarts. **Bloem Server never mounts `/mnt/infinidysk`** — it only needs `/mnt/library` read-only.
 
 ---
 
-## Step 4: Configure Sonarr & Radarr (Critical Settings)
+## Step 3: Configure Sonarr & Radarr (Critical Settings)
 
-### 4.1 Download Client (SABnzbd -> Infinidysk)
+### 3.1 Download Client (SABnzbd -> Infinidysk)
 
 In both **Sonarr** (`Settings -> Download Clients -> Add -> SABnzbd`) and **Radarr**:
 
@@ -201,29 +136,19 @@ In both **Sonarr** (`Settings -> Download Clients -> Add -> SABnzbd`) and **Rada
 | **Remove Completed** | **Off** *(Infinidysk owns cleanup)* | **Off** |
 | Remove Failed | On | On |
 
-### 4.2 Remote Path Mapping (Required for Import Moves)
-
-In both **Sonarr** and **Radarr** (`Settings -> Download Clients -> Remote Path Mappings -> Add`):
-
-| Field | Value |
-| --- | --- |
-| Host | `infinidysk` *(must exactly match the Download Client `Host` field)* |
-| Remote Path | `/mnt/fallback/dav/` |
-| Local Path | `/mnt/fallback-rw/dav/` |
-
-### 4.3 Root Folders & Naming (Bloem Folder-ID Matching)
+### 3.2 Root Folders & Naming (Bloem Folder-ID Matching)
 
 Include `{tvdb-{TvdbId}}` / `{tmdb-{TmdbId}}` in folder names so Bloem's folder-ID parser matches every imported show and movie unambiguously:
 
 | Setting | Sonarr | Radarr |
 | --- | --- | --- |
-| Root Folder | `/mnt/fallback/library/tv-shows` | `/mnt/fallback/library/movies` |
+| Root Folder | `/mnt/library/tv-shows` | `/mnt/library/movies` |
 | Series / Movie Folder Format | `{Series TitleYear} {tvdb-{TvdbId}}` | `{Movie CleanTitle} ({Release Year}) {tmdb-{TmdbId}}` |
 | Season Folder Format | `Season {season:00}` | — |
 | Rename Episodes / Movies | Off *(preserves release tags)* | Off |
 | Auto-Rename Folders | — | Off |
 
-### 4.4 Media Management Settings (Prevent Usenet Bandwidth Burn!)
+### 3.3 Media Management Settings (Prevent Usenet Bandwidth Burn!)
 
 In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonarr and Radarr:
 
@@ -232,7 +157,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 | **Analyse video files** (`enableMediaInfo`) | **OFF** | Prevents Sonarr/Radarr from running `ffprobe` over Usenet on every imported symlink. |
 | **Rescan Series/Movie Folder after Refresh** (`rescanAfterRefresh`) | **Never** | Stops periodic disk/symlink sweeps on refresh. |
 | **Change File Date** (`fileDate`) | **None** | Prevents mtime updates that would force Bloem to re-probe cataloged files. |
-| **Set Permissions** (`setPermissionsLinux`) | **OFF** | `chmod` dereferences symlinks into WebDAV. |
+| **Set Permissions** (`setPermissionsLinux`) | **OFF** | `chmod` follows symlinks into the Infinidysk mount. |
 | **Recycle Bin** | *(empty)* | Ensures deletions remove symlinks cleanly rather than copying data. |
 | **Import Extra Files** | **OFF** | Keeps the library tree limited to media symlinks. |
 | **Create Empty Folders** | **OFF** | Avoids cluttering Bloem's symlink walk with empty directories. |
@@ -240,7 +165,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 
 ---
 
-## Step 5: Configure Prowlarr (Newznab Indexers)
+## Step 4: Configure Prowlarr (Newznab Indexers)
 
 1. Open Prowlarr (`:9696`) -> **Indexers -> Add Indexer** and add your Usenet Newznab indexers with their API keys and daily query/grab limits.
 2. Go to **Settings -> Apps -> Add Application** and add both **Sonarr** (`http://sonarr:8989`, sync categories `5030, 5040`) and **Radarr** (`http://radarr:7878`, sync categories `2030, 2040`) with **Sync Level: Full Sync**.
@@ -248,11 +173,26 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 
 ---
 
-## Step 6: Connect the Symlink Tree to Bloem Server
+## Step 5: Connect the Symlink Tree to Bloem Server
 
-1. **Same host as Bloem:** bind `/mnt/fallback/library:/mnt/fallback/library:ro` into `silo-server`.
-2. **Separate Bloem reader host:** mirror `/mnt/fallback/library` to the reader host every 60 seconds with `rsync -a --delete` (only symlinks are copied — a few KB!) and bind `/mnt/fallback/library:/mnt/fallback/library:ro` into `silo-server`.
-3. Follow **[Steps 3–6 of the Complete Setup Guide](setup-guide.md#step-3-pin-the-plugin-release-in-bloem-server)** to pin `bloem.storage.infinidysk`, install sources for `/mnt/fallback/library/tv-shows` and `/mnt/fallback/library/movies` (`link_target_prefix: "/mnt/fallback/dav"`), and attach them either as **pure Infinidysk primary libraries (no Ceph needed)** or as **hidden `bloem.fallback_roots`**.
+1. **Same host as Bloem:** bind `/mnt/library:/mnt/library:ro` into `silo-server`.
+2. **Separate Bloem reader host:** mirror `/mnt/library` to the reader host every 60 seconds with `rsync -a --delete` (only symlinks are copied — a few KB!) and bind `/mnt/library:/mnt/library:ro` into `silo-server`.
+3. In Bloem Admin (**Plugins -> Storage -> Add source -> Infinidysk**), select **Local symlink tree**, set:
+   - `library_root`: `/mnt/library/tv-shows` (and a second source for `/mnt/library/movies`)
+   - `link_target_prefix`: `/mnt/infinidysk` *(must match `INFINIDYSK__MOUNT__DIR`)*
+4. Attach the sources either as **pure Infinidysk primary libraries (zero Ceph / zero disk mounts)** or as **hidden `bloem.fallback_roots`** (see [Complete Setup Guide](setup-guide.md)).
+
+---
+
+## Optional: Unprivileged Containers Without `/dev/fuse`
+
+If your Arr stack runs inside an unprivileged container (such as a Proxmox LXC) where passing `/dev/fuse` and `SYS_ADMIN` to Infinidysk is not allowed:
+
+1. Set `INFINIDYSK__MOUNT__FUSE=false` and `INFINIDYSK__MOUNT__DIR=/mnt/fallback/dav` in Infinidysk.
+2. On the **Arr host only**, mount Infinidysk's WebDAV read-write at `/mnt/fallback-rw/dav` with `rclone mount --links` (rclone v1.76+; `--links` converts Infinidysk's `*.rclonelink` files into real symlinks, and read-write allows Sonarr/Radarr's Move import to delete the completed link).
+3. Bind `/mnt/fallback-rw:/mnt/fallback-rw:rslave` into Sonarr and Radarr, and add a **Remote Path Mapping** in both Arrs:
+   - Host: `infinidysk`, Remote Path: `/mnt/fallback/dav/`, Local Path: `/mnt/fallback-rw/dav/`.
+4. **Bloem reader hosts still never run rclone or FUSE** — set `link_target_prefix: "/mnt/fallback/dav"` in `bloem.storage.infinidysk`.
 
 ---
 
@@ -260,8 +200,7 @@ In **Settings -> Media Management** (enable **Show Advanced**) on **both** Sonar
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Import fails with `EROFS` / `Read-only file system` | Arrs pointed at a `--read-only` mount or missing Remote Path Mapping | Confirm `fallback-dav-rw.service` omits `--read-only` and Remote Path Mapping maps `/mnt/fallback/dav/` -> `/mnt/fallback-rw/dav/` with exact Host `infinidysk`. |
-| Completed items show as tiny `.rclonelink` text files | rclone mount missing `--links` | Add `--links` to `fallback-dav-rw.service` and restart it (`rclone` v1.76+ required). |
-| Imported symlink points to `/mnt/fallback-rw/dav/...` instead of `/mnt/fallback/dav/...` | `INFINIDYSK__MOUNT__DIR` was changed to `/mnt/fallback-rw/dav` | Keep `INFINIDYSK__MOUNT__DIR=/mnt/fallback/dav` so completed links always carry the canonical `/mnt/fallback/dav/.ids/...` target string; only the Arr Remote Path Mapping uses `/mnt/fallback-rw/dav/`. |
 | Heavy Usenet bandwidth spike right after Arr imports | `Analyse video files` (`enableMediaInfo`) left ON in Sonarr/Radarr | Turn off `Analyse video files` and set `Rescan after Refresh = Never` in Media Management. |
-| Arr cannot see new completed jobs after host rclone restart | Bind mount missing `:rslave` propagation | Mount `/mnt/fallback-rw:/mnt/fallback-rw:rslave` in Docker Compose and recreate Sonarr/Radarr. |
+| Bloem `/browse` shows empty folders in Symlink-tree mode | `link_target_prefix` does not match `INFINIDYSK__MOUNT__DIR` | Check `readlink` on a symlink in `/mnt/library` and set `link_target_prefix` to the exact prefix before `/.ids/`. |
+| Arr cannot see new completed jobs after Infinidysk restarts | Missing `:rshared` / `:rslave` mount propagation | Mount `/mnt/infinidysk:/mnt/infinidysk:rshared` on Infinidysk and `:rslave` on Sonarr/Radarr. |
+| Import fails with `EROFS` (optional WebDAV mode) | Arr mount is `--read-only` or Remote Path Mapping is missing | Omit `--read-only` on the Arr-only mount and confirm Remote Path Mapping maps `/mnt/fallback/dav/` -> `/mnt/fallback-rw/dav/`. |

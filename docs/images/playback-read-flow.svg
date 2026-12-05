@@ -36,9 +36,9 @@
 <rect x="760" y="348" width="400" height="166" rx="14" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6"/>
 <text x="778" y="378" font-size="16" font-weight="700" fill="#B45309" text-anchor="start">5. Content-Range pin check</text>
 <text x="778" y="402" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Verifies HTTP 206 Content-Range total size matches</text>
-<text x="778" y="420" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">pinned revision (size:&lt;bytes&gt;). A mismatch returns</text>
-<text x="778" y="438" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">FailedPrecondition (revision_conflict) instead of mixing</text>
-<text x="778" y="456" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">old and new bytes.</text>
+<text x="778" y="420" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">pinned revision (infinidysk-v1:&lt;uuid&gt;:&lt;bytes&gt;). A</text>
+<text x="778" y="438" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">mismatch returns FailedPrecondition (revision_conflict)</text>
+<text x="778" y="456" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">instead of mixing old and new bytes.</text>
 <line x1="758" y1="431" x2="718" y2="431" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="396" y="348" width="320" height="166" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
 <text x="414" y="378" font-size="16" font-weight="700" fill="#6D28D9" text-anchor="start">6. Chunked gRPC stream</text>

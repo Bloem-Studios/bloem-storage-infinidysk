@@ -78,7 +78,7 @@ Port `3000` serves both the JSON API and raw media streams. Restrict TCP `3000` 
 | Source | Purpose |
 | --- | --- |
 | Primary & standby Bloem Server IPs (e.g. `192.0.2.135`, `192.0.2.235`) | Direct `bloem.storage.infinidysk` metadata + HTTP `Range` reads |
-| Writer host IP (Mode 2 only, if Arrs run separately) | Read-write rclone WebDAV mount for Arr completed-symlink moves |
+| Writer host IP (Mode 2 only, if Arrs run on a separate host) | Arr SABnzbd API calls to Infinidysk (`:3000`) |
 | Monitoring / drill host IP (optional) | Prometheus scrape + weekly direct-HTTP read drill |
 
 > **Security note:** If using plain `http://` (`allow_insecure_http: true`), keep traffic strictly on an isolated management/storage VLAN or WireGuard tunnel because `X-Api-Key` and WebDAV Basic auth headers are sent unencrypted.
@@ -93,7 +93,7 @@ No host mounts or symlinks are needed. Skip to [Step 3](#step-3-pin-the-plugin-r
 
 ### Mode 2: Symlink-tree mode (Sonarr / Radarr / Harvester + zero-FUSE Bloem readers)
 
-> **Full NZB & Arr walkthrough:** For complete Prowlarr, Sonarr, Radarr, Infinidysk SABnzbd emulator, writer-host `rclone --links` systemd unit, Docker Compose, Remote Path Mapping, and zero-Usenet-burn Media Management settings (with diagram), see **[docs/arr-nzb-setup.md](arr-nzb-setup.md)**.
+> **Full NZB & Arr walkthrough:** For complete Prowlarr, Sonarr, Radarr, Infinidysk SABnzbd emulator, Docker Compose, and zero-Usenet-burn Media Management settings (no rclone required; with flow diagram), see **[docs/arr-nzb-setup.md](arr-nzb-setup.md)**.
 
 In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into standard movie/TV directories of symlinks whose targets look like:
 
@@ -102,7 +102,7 @@ In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into
   -> /mnt/fallback/dav/.ids/0/1/a/2/4/01a242f7-b98a-7253-88ec-8055f659fc1b
 ```
 
-1. **Keep rclone/WebDAV only where writers need it:** Only the Arr writer host needs a read-write WebDAV mount (e.g. `/mnt/fallback-rw/dav`) so Sonarr/Radarr can move/delete completed links. Bloem reader hosts do **not** run `rclone mount` or FUSE at all.
+1. **Organize symlinks on the Arr/writer host:** On a standard Docker host, Infinidysk exposes completed symlinks directly to Sonarr/Radarr via its built-in mount (`INFINIDYSK__MOUNT__FUSE=true`, no rclone needed; see [arr-nzb-setup.md](arr-nzb-setup.md)). Bloem reader hosts **never** run FUSE or `rclone mount`.
 2. **Mirror the symlink tree to Bloem reader hosts (if Bloem runs on a separate host):**
    Sync only the tiny symlink tree (typically a few kilobytes) every 60 seconds with a systemd timer:
 
@@ -123,24 +123,31 @@ In Mode 2, writers (Sonarr, Radarr, or a fallback harvester) organize media into
 
 ## Step 3: Pin the Plugin Release in Bloem Server
 
-`bloem.storage.infinidysk` enforces `RequirePinned: true`. On **every** Bloem Server host (active and standby), add the release's exact SHA-256 entry from the [Bloem plugin catalog](https://github.com/Bloem-Studios/bloem-plugins) to the file pointed to by `BLOEM_NATIVE_STORAGE_APPROVALS` (e.g. `/opt/bloem/native-storage-approvals.json`):
+`bloem.storage.infinidysk` enforces `RequirePinned: true`. On **every** Bloem Server host (active and standby), add the release's exact entry from the [Bloem plugin catalog](https://github.com/Bloem-Studios/bloem-plugins) (`infinidysk-v0.1.1`) to the JSON map pointed to by `BLOEM_NATIVE_STORAGE_APPROVALS` (e.g. `/opt/bloem/native-storage-approvals.json`):
 
 ```json
 {
-  "approvals": [
-    {
-      "key": "infinidysk-0.1.0-linux-amd64-174a431a9c3f",
-      "plugin_id": "bloem.storage.infinidysk",
-      "version": "0.1.0",
-      "os": "linux",
-      "arch": "amd64",
-      "sha256": "174a431a9c3fdf0a6a3e5f47d537dff85d34fd839b013607b66b2979b96bf2c6"
+  "infinidysk-0.1.1-linux-amd64-b26d5992632f": {
+    "os": "linux",
+    "arch": "amd64",
+    "checksum": "b26d5992632f308213f6e5ad6c4ef4348c3bb62820e00e76f6cba3b74ae4781d",
+    "manifest": {
+      "pluginId": "bloem.storage.infinidysk",
+      "version": "0.1.1",
+      "checksum": "b26d5992632f308213f6e5ad6c4ef4348c3bb62820e00e76f6cba3b74ae4781d",
+      "siloApiVersion": "v1",
+      "supportedPlatforms": [
+        { "os": "linux", "arch": "amd64" },
+        { "os": "linux", "arch": "arm64" },
+        { "os": "darwin", "arch": "arm64" }
+      ],
+      "globalConfigSchema": [ "...exact output of `./plugin-linux-amd64 manifest`..." ]
     }
-  ]
+  }
 }
 ```
 
-> Verify the exact `sha256` against `checksums.txt` of the catalog release you are installing (for `linux/arm64` or `darwin/arm64`, use the matching platform checksum).
+> Verify the exact `checksum` against `checksums.txt` of the catalog release you are installing (for `linux/arm64` or `darwin/arm64`, use the matching platform checksum and run `./plugin-<os>-<arch> manifest` to populate the `manifest` object with `"checksum"` set to the binary's SHA-256).
 
 Enforce strict permissions and restart `silo-server` so the new approval is loaded:
 
@@ -154,7 +161,9 @@ docker compose restart silo-server
 
 ## Step 4: Install Native Infinidysk Source(s) in Bloem
 
-Obtain a platform-scoped admin token:
+**In the Bloem Admin Web UI (easiest):** open **Plugins -> Storage -> Add source -> Set up Infinidysk**, choose **Direct API** (zero local mounts) or **Local symlink tree**, enter your Infinidysk URL, API key, and WebDAV credentials, pick Movies / TV Shows, and click **Install Infinidysk**.
+
+**Or via the Platform Admin API (`curl`):** obtain a platform-scoped admin token:
 
 ```sh
 # 1. Sign in as a platform administrator
@@ -176,7 +185,7 @@ curl -fsS -X POST https://bloem.example/api/bloem/v2/admin/platform/native-stora
   -H "Authorization: Bearer $PLAT_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "artifact_key": "infinidysk-0.1.0-linux-amd64-174a431a9c3f",
+    "artifact_key": "infinidysk-0.1.1-linux-amd64-b26d5992632f",
     "provider_source_id": "infinidysk_tv",
     "enabled": true,
     "config": {

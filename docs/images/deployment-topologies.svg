@@ -6,8 +6,8 @@
 <text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Three deployment topologies</text>
 <text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Ceph or local media mounts are completely optional — choose the layout that fits your stack.</text>
 <rect x="40" y="114" width="356" height="486" rx="16" fill="#ECFDF5" stroke="#10B981" stroke-width="1.8"/>
-<rect x="58" y="132" width="78" height="24.5" rx="12.25" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
-<text x="97.0" y="148.625" font-size="12.5" font-weight="600" fill="#047857" text-anchor="middle">OPTION 1</text>
+<rect x="58" y="132" width="89" height="25.5" rx="12.75" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
+<text x="102.5" y="149.125" font-size="12.5" font-weight="600" fill="#047857" text-anchor="middle">OPTION 1</text>
 <text x="58" y="184" font-size="16.5" font-weight="700" fill="#101827" text-anchor="start">Pure Infinidysk (No Ceph / No Disk)</text>
 <text x="58" y="208" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">Zero local media mounts on Bloem. Attach</text>
 <text x="58" y="226" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">bloem.storage.infinidysk directly as the</text>
@@ -29,8 +29,8 @@
 <text x="68" y="553" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Zero-NAS / cloud-only movie &amp; TV libraries backed</text>
 <text x="68" y="569" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">purely by Usenet + NVMe cache.</text>
 <rect x="422" y="114" width="356" height="486" rx="16" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.8"/>
-<rect x="440" y="132" width="78" height="24.5" rx="12.25" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.2"/>
-<text x="479.0" y="148.625" font-size="12.5" font-weight="600" fill="#0369A1" text-anchor="middle">OPTION 2</text>
+<rect x="440" y="132" width="89" height="25.5" rx="12.75" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="484.5" y="149.125" font-size="12.5" font-weight="600" fill="#0369A1" text-anchor="middle">OPTION 2</text>
 <text x="440" y="184" font-size="16.5" font-weight="700" fill="#101827" text-anchor="start">Hybrid (Disk + Infinidysk)</text>
 <text x="440" y="208" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">Mix local Ceph/NAS folders and an Infinidysk</text>
 <text x="440" y="226" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">source side-by-side in the same movie or TV</text>
@@ -52,8 +52,8 @@
 <text x="450" y="553" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">Keeping torrent-only / rare titles on disk while</text>
 <text x="450" y="569" font-size="12" font-weight="normal" fill="#101827" text-anchor="start">streaming mainstream titles from Usenet.</text>
 <rect x="804" y="114" width="356" height="486" rx="16" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.8"/>
-<rect x="822" y="132" width="78" height="24.5" rx="12.25" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.2"/>
-<text x="861.0" y="148.625" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">OPTION 3</text>
+<rect x="822" y="132" width="89" height="25.5" rx="12.75" fill="#FFF4EC" stroke="#FA6400" stroke-width="1.2"/>
+<text x="866.5" y="149.125" font-size="12.5" font-weight="600" fill="#C2410C" text-anchor="middle">OPTION 3</text>
 <text x="822" y="184" font-size="16.5" font-weight="700" fill="#101827" text-anchor="start">Primary Disk + Hidden Fallback</text>
 <text x="822" y="208" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">Ceph/NAS serves normally; configure Infinidysk</text>
 <text x="822" y="226" font-size="13" font-weight="normal" fill="#4B5563" text-anchor="start">via bloem.fallback_roots for automatic outage</text>

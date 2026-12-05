@@ -87,12 +87,12 @@ class Svg:
         return self.para(x + pad, y + 54, body, w - pad * 2, size=size, fill=INK)
 
     def badge(self, x, y, label, color, size=12.5, anchor="start"):
-        w = round(len(label) * size * 0.58 + 20)
+        w = round(len(label) * size * 0.65 + 24)
         left = x - w if anchor == "end" else x
-        self.rect(left, y, w, size + 12, color["fill"], color["stroke"], rx=(size + 12) / 2, sw=1.2)
+        self.rect(left, y, w, size + 13, color["fill"], color["stroke"], rx=(size + 13) / 2, sw=1.2)
         self.text(
             left + w / 2,
-            y + (size + 12) / 2 + size * 0.35,
+            y + (size + 13) / 2 + size * 0.35,
             label,
             size=size,
             weight="600",
@@ -138,7 +138,7 @@ class Svg:
 def system_architecture():
     s = Svg(
         1200,
-        780,
+        820,
         "Bloem + Infinidysk complete system architecture",
         "Complete deployment architecture showing Bloem Server with the bloem.storage.infinidysk plugin talking "
         "directly to Infinidysk over HTTP for metadata and byte ranges, with optional Arr/harvester symlink "
@@ -157,120 +157,143 @@ def system_architecture():
         PALETTE["grey"],
     )
 
-    # Top-left: Bloem Reader Host
-    s.rect(40, 114, 520, 412, o["fill"], o["stroke"], rx=16, sw=1.8)
-    s.text(62, 146, "Bloem Reader Host (zero FUSE / zero rclone)", size=17, weight="700", fill=o["label"])
+    # Left host card: Bloem Reader Host (x=40..516, w=476)
+    s.rect(40, 114, 476, 444, o["fill"], o["stroke"], rx=16, sw=1.8)
+    s.text(62, 146, "Bloem Reader Host (zero FUSE / zero rclone)", size=16.5, weight="700", fill=o["label"])
     s.box(
-        62,
+        60,
         164,
-        476,
-        118,
+        436,
+        124,
         PALETTE["indigo"],
         "Bloem Server (silo-server)",
-        "Catalog, playback preflight, fallback hiding, scan scheduler, transcode node relay. "
-        "Verifies plugin binary against BLOEM_NATIVE_STORAGE_APPROVALS before launch.",
+        "Catalog, playback preflight, fallback hiding, scan scheduler, transcode relay. Verifies plugin binary "
+        "against BLOEM_NATIVE_STORAGE_APPROVALS before launch.",
         size=13,
     )
-    s.arrow(300, 284, 300, 314)
-    s.text(312, 304, "gRPC StorageProvider (128 KiB chunks)", size=12.5, weight="600", fill=MUTED)
+    s.arrow(278, 290, 278, 322)
+    s.text(290, 311, "gRPC (128 KiB chunks)", size=12, weight="600", fill=MUTED)
     s.box(
-        62,
-        318,
-        476,
-        114,
+        60,
+        326,
+        436,
+        124,
         v,
         "bloem.storage.infinidysk plugin subprocess",
         "Pooled HTTP client (max_concurrent_reads semaphore). Direct API mode (/content) or local symlink-tree "
         "mode (os.Readlink -> /.ids/<shard>/<uuid> + singleflight index cache).",
         size=13,
     )
-    s.rect(62, 448, 476, 58, "#FFFFFF", o["stroke"], rx=10, sw=1.2, dash="5 3")
-    s.text(80, 473, "Optional ro bind: /mnt/fallback/library (symlinks only, never dereferenced)", size=13, weight="600", fill=INK)
-    s.text(80, 494, "Target strings like /mnt/fallback/dav/.ids/a/b/c/d/e/<uuid> parsed as text", size=12, fill=MUTED)
+    s.rect(60, 466, 436, 74, "#FFFFFF", o["stroke"], rx=10, sw=1.2, dash="5 3")
+    s.text(76, 490, "Optional ro bind: /mnt/fallback/library (symlinks only)", size=13, weight="700", fill=INK)
+    s.para(
+        76,
+        510,
+        "Never dereferenced on disk; target strings like /mnt/fallback/dav/.ids/.../<uuid> are parsed as text.",
+        404,
+        size=12,
+        fill=MUTED,
+        gap=16,
+    )
 
-    # Top-right: Infinidysk Host
-    s.rect(640, 114, 520, 412, sk["fill"], sk["stroke"], rx=16, sw=1.8)
-    s.text(662, 146, "Infinidysk Host (port 3000, firewall allow-listed)", size=17, weight="700", fill=sk["label"])
+    # Right host card: Infinidysk Host (x=684..1160, w=476) -> clean 168px center channel (516..684)
+    s.rect(684, 114, 476, 444, sk["fill"], sk["stroke"], rx=16, sw=1.8)
+    s.text(706, 146, "Infinidysk Host (port 3000, allow-listed)", size=16.5, weight="700", fill=sk["label"])
     s.box(
-        662,
+        704,
         164,
-        476,
-        122,
+        436,
+        124,
         e,
         "Infinidysk v2 (MOUNT__FUSE=false)",
-        "JSON Explorer API: GET /api/v1/files & /api/v1/files/{id} (X-Api-Key). "
-        "Content-addressed Range endpoint: GET /.ids/<5-level-shard>/<uuid> (WebDAV Basic auth).",
+        "JSON Explorer API: GET /api/v1/files & /api/v1/files/{id} (X-Api-Key). Content-addressed Range endpoint: "
+        "GET /.ids/<5-level-shard>/<uuid> (WebDAV Basic auth).",
         size=13,
     )
-    s.arrow(900, 288, 900, 318)
+    s.arrow(922, 290, 922, 322)
     s.box(
-        662,
-        322,
-        228,
-        104,
+        704,
+        326,
+        208,
+        124,
         a,
-        "RAM & NVMe disk cache",
-        "Read-ahead + hot segment cache (e.g. 4 GiB RAM, 120 GiB NVMe) absorbs seeks & probes.",
+        "RAM & NVMe cache",
+        "Read-ahead + hot segment cache (4 GiB RAM, 120 GiB NVMe) absorbs seeks & probes.",
         size=12.5,
+        pad=14,
     )
     s.box(
-        910,
-        322,
-        228,
-        104,
+        932,
+        326,
+        208,
+        124,
         g,
-        "Usenet NNTP providers",
+        "Usenet NNTP",
         "Backbone + fill servers fetched on cache miss; verified by Infinidysk health checks.",
         size=12.5,
+        pad=14,
     )
-    s.arrow(892, 374, 908, 374)
-    s.rect(662, 448, 476, 58, "#FFFFFF", sk["stroke"], rx=10, sw=1.2)
-    s.text(680, 473, "Optional writer stack (same host or storage host): Sonarr / Radarr / Harvester", size=13, weight="600", fill=INK)
-    s.text(680, 494, "Uses rw WebDAV mount only for Arr completed-symlink moves -> writes /mnt/fallback/library", size=12, fill=MUTED)
+    s.arrow(914, 388, 929, 388)
+    s.rect(704, 466, 436, 74, "#FFFFFF", sk["stroke"], rx=10, sw=1.2)
+    s.text(720, 490, "Optional writer stack: Sonarr / Radarr / Harvester", size=13, weight="700", fill=INK)
+    s.para(
+        720,
+        510,
+        "Submits NZBs to Infinidysk SABnzbd API and imports completed symlinks into /mnt/fallback/library.",
+        404,
+        size=12,
+        fill=MUTED,
+        gap=16,
+    )
 
-    # Network arrows between Bloem and Infinidysk
-    s.arrow(540, 358, 658, 214, color=v["stroke"], width=2.2)
-    s.text(598, 250, "GET /api/v1/files", size=12.5, weight="600", fill=v["label"], anchor="middle")
-    s.text(598, 267, "(X-Api-Key)", size=11.5, fill=MUTED, anchor="middle")
+    # Clean orthogonal network connectors in the 168px center channel (516..684)
+    # 1. Metadata API (purple)
+    s.path("M 498 364 L 600 364 L 600 202 L 700 202", color=v["stroke"], width=2.2)
+    s.rect(526, 178, 148, 44, "#FFFFFF", v["stroke"], rx=8, sw=1.2)
+    s.text(600, 196, "GET /api/v1/files", size=12, weight="700", fill=v["label"], anchor="middle")
+    s.text(600, 213, "X-Api-Key (JSON)", size=11, fill=MUTED, anchor="middle")
 
-    s.arrow(540, 392, 658, 250, color=sk["stroke"], width=2.2)
-    s.text(602, 336, "HTTP Range GET", size=12.5, weight="600", fill=sk["label"], anchor="middle")
-    s.text(602, 353, "/.ids/<shard>/<uuid>", size=11.5, fill=MUTED, anchor="middle")
+    # 2. Byte-range streaming (sky blue)
+    s.path("M 498 408 L 622 408 L 622 254 L 700 254", color=sk["stroke"], width=2.2)
+    s.rect(526, 304, 148, 44, "#FFFFFF", sk["stroke"], rx=8, sw=1.2)
+    s.text(600, 322, "HTTP Range GET", size=12, weight="700", fill=sk["label"], anchor="middle")
+    s.text(600, 339, "/.ids/<shard>/<uuid>", size=11, fill=MUTED, anchor="middle")
 
-    # Symlink mirror arrow bottom
-    s.arrow(660, 478, 542, 478, color=LINE, dash="6 4", width=1.8)
-    s.text(601, 468, "rsync symlinks", size=12, weight="600", fill=SOFT, anchor="middle")
+    # 3. Optional symlink rsync mirror (bottom dashed arrow)
+    s.arrow(702, 503, 500, 503, color=LINE, dash="6 4", width=1.8)
+    s.rect(536, 488, 128, 26, "#FFFFFF", "#CBD5E1", rx=6, sw=1.0)
+    s.text(600, 505, "rsync symlinks", size=11.5, weight="600", fill=SOFT, anchor="middle")
 
     # Bottom row: Viewers & Health Drill
     s.box(
         40,
-        556,
-        520,
-        110,
+        588,
+        476,
+        118,
         e,
-        "Viewers (Web, Apple, Android, Jellyfin) & Transcode Nodes",
-        "Direct Play or HLS transcode reads bytes via Bloem Server -> gRPC -> Infinidysk HTTP Range. "
-        "Fallback copies stay hidden while primary disk storage is healthy.",
+        "Viewers & Transcode Nodes",
+        "Web, Apple, Android & Jellyfin clients stream via Direct Play or HLS transcode through Bloem -> gRPC -> "
+        "Infinidysk HTTP Range. Fallback copies stay hidden while primary disk storage is healthy.",
         size=13,
     )
-    s.arrow(300, 554, 300, 528)
+    s.arrow(278, 586, 278, 560)
     s.box(
-        640,
-        556,
-        520,
-        110,
+        684,
+        588,
+        476,
+        118,
         PALETTE["teal"],
         "Weekly Read Drill & Monitoring (no FUSE)",
         "Host drill reads random symlinks directly from Infinidysk HTTP /.ids/ (head + middle Range GETs) "
         "and pushes TTFB & throughput gauges to Prometheus.",
         size=13,
     )
-    s.arrow(900, 554, 900, 528)
+    s.arrow(922, 586, 922, 560)
 
-    s.rect(40, 690, 1120, 62, "#F8FAFC", "#CBD5E1", rx=12, sw=1.2)
+    s.rect(40, 728, 1120, 66, "#F8FAFC", "#CBD5E1", rx=12, sw=1.2)
     s.text(
         600,
-        718,
+        756,
         "Why no FUSE on reader hosts: eliminates stale FUSE mounts, double buffering, rclone VFS overhead, and kernel D-state hangs.",
         size=13.5,
         weight="600",
@@ -279,7 +302,7 @@ def system_architecture():
     )
     s.text(
         600,
-        739,
+        778,
         "Every read is bounded by context timeouts, max_concurrent_reads, and Content-Range size verification.",
         size=12.5,
         fill=MUTED,
@@ -316,7 +339,7 @@ def two_modes():
     )
     steps1 = [
         ("Listing", "Paginates GET /api/v1/files?path=<dir> on Infinidysk with X-Api-Key."),
-        ("Identity", "Entry ID is Infinidysk's item_id UUID; Revision is size:<bytes>."),
+        ("Identity", "File IDs encode UUID + path; Revision is infinidysk-v1:<uuid>:<bytes>."),
         ("Byte reads", "HTTP Range GET /.ids/<5-level-shard>/<uuid> with Basic auth."),
         ("Permissions", "Can be configured by platform admins; no host paths needed."),
     ]
@@ -409,7 +432,7 @@ def scan_and_mirror_flow():
         size=13.5,
     )
     s.rect(62, 514, 496, 36, "#FFFFFF", e["stroke"], rx=8, sw=1.2)
-    s.text(80, 537, "Catalog key: bloem-storage:<location_id>/<sha256>   |   probe_source = mirror", size=12.5, weight="600", fill=e["label"], mono=True)
+    s.text(310, 537, "bloem-storage:<loc>/<hash>  |  probe_source = mirror", size=12, weight="600", fill=e["label"], anchor="middle", mono=True)
 
     # Branch B: Storage probe
     s.rect(620, 344, 540, 224, a["fill"], a["stroke"], rx=16, sw=1.8)
@@ -424,7 +447,7 @@ def scan_and_mirror_flow():
         size=13.5,
     )
     s.rect(642, 514, 496, 36, "#FFFFFF", a["stroke"], rx=8, sw=1.2)
-    s.text(660, 537, "Catalog key: bloem-storage:<location_id>/<sha256>   |   probe_source = storage", size=12.5, weight="600", fill=a["label"], mono=True)
+    s.text(890, 537, "bloem-storage:<loc>/<hash>  |  probe_source = storage", size=12, weight="600", fill=a["label"], anchor="middle", mono=True)
 
     # Converge to bottom box
     s.path("M 310 570 L 310 604 L 580 604 L 580 622", color=LINE, width=2)
@@ -491,7 +514,7 @@ def playback_read_flow():
         166,
         a,
         "5. Content-Range pin check",
-        "Verifies HTTP 206 Content-Range total size matches pinned revision (size:<bytes>). "
+        "Verifies HTTP 206 Content-Range total size matches pinned revision (infinidysk-v1:<uuid>:<bytes>). "
         "A mismatch returns FailedPrecondition (revision_conflict) instead of mixing old and new bytes.",
         size=13,
     )
@@ -578,7 +601,7 @@ def setup_pipeline():
         (
             ind,
             "Install native source(s)",
-            "POST /api/bloem/v2/admin/platform/native-storage/catalog/installations. Use separate sources "
+            "Use Admin -> Plugins -> Storage -> Add source (or POST .../catalog/installations). Use separate sources "
             "when one library needs both mirrored and substitute fallback roots.",
         ),
         (
@@ -713,14 +736,14 @@ def arr_nzb_import_flow():
         740,
         "NZB grab to Bloem playback flow with Prowlarr, Sonarr, Radarr and Infinidysk",
         "Complete end-to-end NZB workflow: Prowlarr syncs indexers to Sonarr and Radarr; an Arr sends an NZB to "
-        "Infinidysk's SABnzbd API; Infinidysk validates segments and exposes a completed symlink over WebDAV; "
-        "the Arr imports it via Remote Path Mapping (/mnt/fallback/dav/ -> /mnt/fallback-rw/dav/) into "
-        "/mnt/fallback/library; Bloem's bloem.storage.infinidysk plugin reads the symlink target as text and "
-        "streams directly from Infinidysk over HTTP Range requests with zero FUSE on the Bloem host.",
+        "Infinidysk's SABnzbd API; Infinidysk validates segments and exposes completed symlinks; Sonarr/Radarr "
+        "imports the symlink into /mnt/library/{Title} {tvdb/tmdb-id}/; Bloem's bloem.storage.infinidysk plugin "
+        "reads the symlink target as text and streams directly from Infinidysk over HTTP Range requests with "
+        "zero FUSE and zero rclone on the Bloem host.",
     )
     s.header(
         "NZB grab -> Arr symlink import -> Bloem playback",
-        "Only the Arr writer host mounts WebDAV (rw for Move/delete); Bloem readers use zero FUSE.",
+        "No rclone needed; Infinidysk exposes symlinks to Sonarr/Radarr while Bloem streams directly over HTTP.",
     )
     o, v, sk, e, a, ind = (
         PALETTE["orange"],
@@ -735,8 +758,8 @@ def arr_nzb_import_flow():
     row1 = [
         (ind, "1. Prowlarr -> Arrs", "Prowlarr syncs Newznab indexers (TV 5030/5040, Movies 2030/2040) into Sonarr & Radarr."),
         (v, "2. Arr sends NZB", "Sonarr/Radarr grabs an NZB and submits it to Infinidysk's SABnzbd API (infinidysk:3000, cat tv/movies)."),
-        (sk, "3. Infinidysk verifies", "Checks NNTP segments (no full download to disk) and writes completed-symlinks/<job>/<file>.rclonelink."),
-        (a, "4. rw WebDAV (writer only)", "rclone --links mounts WebDAV rw at /mnt/fallback-rw/dav on the Arr host so *.rclonelink appears as real symlinks."),
+        (sk, "3. Infinidysk verifies", "Checks NNTP segments (no full download to disk) and writes completed symlinks under completed-symlinks/."),
+        (a, "4. Arr-side completed view", "Sonarr/Radarr sees completed symlinks directly via Infinidysk's local mount (no rclone required)."),
     ]
     x = 40
     for i, (c, title, body) in enumerate(row1):
@@ -755,11 +778,10 @@ def arr_nzb_import_flow():
         400,
         186,
         v,
-        "5. Remote Path Mapping & Arr Move",
-        "Infinidysk reports job path under /mnt/fallback/dav/. Sonarr/Radarr maps /mnt/fallback/dav/ -> /mnt/fallback-rw/dav/, "
-        "creates a new symlink in /mnt/fallback/library/{Title} {tvdb/tmdb-id}/ copying the literal target "
-        "/mnt/fallback/dav/.ids/<shard>/<uuid>, and deletes the completed link.",
-        size=12.8,
+        "5. Arr symlink import",
+        "Sonarr/Radarr moves the completed symlink into /mnt/library/{Title} {tvdb/tmdb-id}/, preserving the "
+        "literal target string (<link_target_prefix>/.ids/<shard>/<uuid>) without reading any video bytes.",
+        size=13,
     )
     s.arrow(758, 437, 718, 437)
     s.box(
@@ -769,8 +791,8 @@ def arr_nzb_import_flow():
         186,
         o,
         "6. Symlink tree -> Bloem (ro)",
-        "Bind /mnt/fallback/library read-only into Bloem (or rsync symlinks every 60 s to remote Bloem hosts). "
-        "No /mnt/fallback/dav mount or rclone runs on Bloem reader hosts.",
+        "Bind /mnt/library read-only into Bloem (or rsync symlinks every 60 s to remote Bloem hosts). "
+        "Zero FUSE and zero rclone run on Bloem reader hosts.",
         size=13,
     )
     s.arrow(394, 437, 354, 437)
@@ -791,8 +813,8 @@ def arr_nzb_import_flow():
     s.text(62, 592, "Critical Sonarr / Radarr settings (avoid unnecessary Usenet reads & import failures)", size=15.5, weight="700", fill=PALETTE["red"]["label"])
     bullets = [
         "1. Analyse video files (enableMediaInfo) = OFF  &  Rescan after refresh = Never  -> stops Arrs from ffprobing symlinks over Usenet.",
-        "2. Change File Date = None  &  Set Permissions = OFF  -> prevents mtime churn (which triggers Bloem re-probes) and chmod into WebDAV.",
-        "3. Download client Remove Completed = OFF  -> let Infinidysk manage cleanup; keep Remote Path Mapping /mnt/fallback/dav/ -> /mnt/fallback-rw/dav/.",
+        "2. Change File Date = None  &  Set Permissions = OFF  -> prevents mtime churn (which triggers Bloem re-probes) and chmod on targets.",
+        "3. Download client Remove Completed = OFF  -> let Infinidysk manage cleanup; match link_target_prefix to INFINIDYSK__MOUNT__DIR.",
         "4. Folder naming includes {tvdb-{TvdbId}} / {tmdb-{TmdbId}}  -> guarantees Bloem matches every show/movie to the exact catalog ID.",
     ]
     y = 618

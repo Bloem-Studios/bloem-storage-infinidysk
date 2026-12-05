@@ -30,10 +30,10 @@ The plugin chooses its listing strategy from a single configuration field: `libr
 
 ### Mode 1: Direct API mode (`library_root` empty)
 
-1. `Describe()` verifies connectivity to Infinidysk (`GET /api/v1/files`) and reports `root_entry_id = "root"`, `revision_pinned_reads = true`, and declared `media_kinds`.
-2. `List(parent_id, page_token)` queries `GET /api/v1/files?path=<dir>&limit=1000&offset=<n>` with `X-Api-Key`, translating directories and media files into `StorageEntry` rows.
-3. Each file's `entry_id` is its Infinidysk `item_id` UUID, and its `revision` is `size:<bytes>`.
-4. `Stat(entry_id)` queries `GET /api/v1/files/{id}` (or refreshes the entry) and returns current size, mtime, and revision.
+1. `Describe()` reports `root_entry_id = "root"`, `revision_pinned_reads = true`, `directory_only_listing = true`, and declared `media_kinds`.
+2. `List(parent_id, cursor)` queries `GET /api/v1/files?path=<dir>&sort=name&order=asc&limit=1000&offset=<n>` with `X-Api-Key`, translating directories, files, and virtual `/.ids/` symlinks into `StorageEntry` rows.
+3. Each directory's `entry_id` is `"root"` or `"d:" + base64url(rel_path)`, each file's `entry_id` is `"f:" + <uuid> + ":" + base64url(rel_path)`, and its `revision` is `infinidysk-v1:<uuid>:<bytes>`.
+4. `Stat(entry_id)` queries `GET /api/v1/files/{id}` for files (or `ListDir` for directories) and returns current size, mtime, and revision.
 
 ### Mode 2: Symlink-tree mode (`library_root` set)
 
@@ -42,7 +42,7 @@ The plugin chooses its listing strategy from a single configuration field: `libr
    - Targets outside `link_target_prefix`, containing `..` traversal, or missing a valid 5-level hex shard + UUID are skipped safely.
    - Regular files inside `library_root` are ignored; only valid Infinidysk symlinks are exposed.
 3. File sizes and timestamps come from an in-memory map (`map[uuid]APIFileEntry`) populated from `GET /api/v1/files` (up to `maxIndexPages = 200`, `1,000` entries per page = 200,000 items) and cached for `index_ttl_seconds` (default `30` s). Concurrent `List`/`Stat` callers coalesce onto a single in-flight refresh via singleflight coordination.
-4. `entry_id` is `"file:" + <uuid>` (or deterministic directory key `"dir:" + <rel_path>`), while byte reads always resolve to the exact sharded URL `/.ids/<c0>/<c1>/<c2>/<c3>/<c4>/<uuid>`.
+4. Each file's `entry_id` is `"f:" + <uuid> + ":" + base64url(rel_path)` (and directories use `"root"` or `"d:" + base64url(rel_path)`), its `revision` is `infinidysk-v1:<uuid>:<bytes>`, and byte reads always resolve to the exact sharded URL `/.ids/<c0>/<c1>/<c2>/<c3>/<c4>/<uuid>`.
 
 ---
 
@@ -81,7 +81,7 @@ When a Bloem library combines primary disk folders with native Infinidysk fallba
 ![Playback and HTTP Range read flow](images/playback-read-flow.svg)
 
 1. **Authorization & preflight:** When a viewer starts Direct Play, Direct Download, or HLS transcoding, Bloem checks viewer permissions, verifies the source is enabled, and runs fallback preflight. If primary storage is in trouble or missing, Bloem transparently substitutes the matching `bloem-storage:<location_id>/<sha256>` file while preserving audio/subtitle selections and playback position.
-2. **Revision-pinned gRPC `Read`:** Bloem opens a `StorageProvider.Read` stream carrying `(entry_id, expected_revision="size:<bytes>", offset, length)`.
+2. **Revision-pinned gRPC `Read`:** Bloem opens a `StorageProvider.Read` stream carrying `(entry_id, expected_revision="infinidysk-v1:<uuid>:<bytes>", offset, length)`.
 3. **Concurrency bound:** The plugin acquires a slot from `readSem` (`max_concurrent_reads`, default `64`, bounds `1..512`). If the caller's context cancels while waiting, the call aborts immediately without leaking goroutines or sockets.
 4. **HTTP `Range` GET:** The plugin sends `GET <base_url>/.ids/<c0>/<c1>/<c2>/<c3>/<c4>/<uuid>` with:
    - `Range: bytes=<offset>-<offset+length-1>`

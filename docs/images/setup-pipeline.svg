@@ -35,10 +35,10 @@
 <circle cx="66" cy="410" r="13" fill="#6366F1"/>
 <text x="66" y="415" font-size="13.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
 <text x="90" y="416" font-size="16" font-weight="700" fill="#4338CA" text-anchor="start">Install native source(s)</text>
-<text x="58" y="448" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">POST</text>
-<text x="58" y="468" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">/api/bloem/v2/admin/platform/native-storage/catalog/installations.</text>
-<text x="58" y="488" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Use separate sources when one library needs</text>
-<text x="58" y="508" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">both mirrored and substitute fallback roots.</text>
+<text x="58" y="448" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">Use Admin -&gt; Plugins -&gt; Storage -&gt; Add source</text>
+<text x="58" y="468" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">(or POST .../catalog/installations). Use</text>
+<text x="58" y="488" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">separate sources when one library needs both</text>
+<text x="58" y="508" font-size="13.5" font-weight="normal" fill="#101827" text-anchor="start">mirrored and substitute fallback roots.</text>
 <line x1="393" y1="494.0" x2="422" y2="494.0" stroke="#9CA3AF" stroke-width="2" marker-end="url(#arrow)"/>
 <rect x="425" y="382" width="350" height="224" rx="14" fill="#F0FDFA" stroke="#14B8A6" stroke-width="1.6"/>
 <circle cx="451" cy="410" r="13" fill="#14B8A6"/>

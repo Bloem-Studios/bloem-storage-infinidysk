@@ -6,8 +6,8 @@
 <text x="40" y="54" font-size="27" font-weight="700" fill="#101827" text-anchor="start">Two layout modes in one binary</text>
 <text x="40" y="84" font-size="16.5" font-weight="normal" fill="#4B5563" text-anchor="start">Pick Direct API mode for standalone Infinidysk folders, or Symlink-tree mode for Arr / harvester libraries.</text>
 <rect x="40" y="116" width="540" height="464" rx="16" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.8"/>
-<rect x="62" y="134" width="64" height="24.5" rx="12.25" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.2"/>
-<text x="94.0" y="150.625" font-size="12.5" font-weight="600" fill="#0369A1" text-anchor="middle">MODE 1</text>
+<rect x="62" y="134" width="73" height="25.5" rx="12.75" fill="#F0F9FF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="98.5" y="151.125" font-size="12.5" font-weight="600" fill="#0369A1" text-anchor="middle">MODE 1</text>
 <text x="146" y="154" font-size="18" font-weight="700" fill="#101827" text-anchor="start">Direct API mode (library_root empty)</text>
 <text x="62" y="180" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">Best when Infinidysk itself holds your organized /content folders and no</text>
 <text x="62" y="199" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">local Arr symlink tree exists.</text>
@@ -16,7 +16,7 @@
 <text x="80" y="288" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Paginates GET /api/v1/files?path=&lt;dir&gt; on Infinidysk with X-Api-Key.</text>
 <rect x="62" y="324" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
 <text x="80" y="349" font-size="14.5" font-weight="700" fill="#0369A1" text-anchor="start">Identity</text>
-<text x="80" y="370" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Entry ID is Infinidysk's item_id UUID; Revision is size:&lt;bytes&gt;.</text>
+<text x="80" y="370" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">File IDs encode UUID + path; Revision is infinidysk-v1:&lt;uuid&gt;:&lt;bytes&gt;.</text>
 <rect x="62" y="406" width="496" height="72" rx="10" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
 <text x="80" y="431" font-size="14.5" font-weight="700" fill="#0369A1" text-anchor="start">Byte reads</text>
 <text x="80" y="452" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">HTTP Range GET /.ids/&lt;5-level-shard&gt;/&lt;uuid&gt; with Basic auth.</text>
@@ -24,8 +24,8 @@
 <text x="80" y="513" font-size="14.5" font-weight="700" fill="#0369A1" text-anchor="start">Permissions</text>
 <text x="80" y="534" font-size="13" font-weight="normal" fill="#101827" text-anchor="start">Can be configured by platform admins; no host paths needed.</text>
 <rect x="620" y="116" width="540" height="464" rx="16" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.8"/>
-<rect x="642" y="134" width="64" height="24.5" rx="12.25" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.2"/>
-<text x="674.0" y="150.625" font-size="12.5" font-weight="600" fill="#6D28D9" text-anchor="middle">MODE 2</text>
+<rect x="642" y="134" width="73" height="25.5" rx="12.75" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.2"/>
+<text x="678.5" y="151.125" font-size="12.5" font-weight="600" fill="#6D28D9" text-anchor="middle">MODE 2</text>
 <text x="726" y="154" font-size="18" font-weight="700" fill="#101827" text-anchor="start">Symlink-tree mode (library_root set)</text>
 <text x="642" y="180" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">Best for Sonarr, Radarr, or fallback harvesters that arrange symlinks</text>
 <text x="642" y="199" font-size="13.5" font-weight="normal" fill="#4B5563" text-anchor="start">into clean show/movie folders.</text>
