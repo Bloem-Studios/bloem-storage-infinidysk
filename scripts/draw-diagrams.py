@@ -246,18 +246,18 @@ def system_architecture():
         gap=16,
     )
 
-    # Clean orthogonal network connectors in the 168px center channel (516..684)
-    # 1. Metadata API (purple)
-    s.path("M 498 364 L 600 364 L 600 202 L 700 202", color=v["stroke"], width=2.2)
-    s.rect(526, 178, 148, 44, "#FFFFFF", v["stroke"], rx=8, sw=1.2)
-    s.text(600, 196, "GET /api/v1/files", size=12, weight="700", fill=v["label"], anchor="middle")
-    s.text(600, 213, "X-Api-Key (JSON)", size=11, fill=MUTED, anchor="middle")
+    # Clean orthogonal network connectors in the 168px center channel (516..684) — zero crossings
+    # 1. Metadata API (purple): exits plugin top-right, runs up left edge of channel into upper pill -> Infinidysk
+    s.path("M 498 358 L 522 358 L 522 200 L 700 200", color=v["stroke"], width=2.2)
+    s.rect(532, 178, 142, 44, "#FFFFFF", v["stroke"], rx=8, sw=1.2)
+    s.text(603, 196, "GET /api/v1/files", size=12, weight="700", fill=v["label"], anchor="middle")
+    s.text(603, 213, "X-Api-Key (JSON)", size=11, fill=MUTED, anchor="middle")
 
-    # 2. Byte-range streaming (sky blue)
-    s.path("M 498 408 L 622 408 L 622 254 L 700 254", color=sk["stroke"], width=2.2)
-    s.rect(526, 304, 148, 44, "#FFFFFF", sk["stroke"], rx=8, sw=1.2)
-    s.text(600, 322, "HTTP Range GET", size=12, weight="700", fill=sk["label"], anchor="middle")
-    s.text(600, 339, "/.ids/<shard>/<uuid>", size=11, fill=MUTED, anchor="middle")
+    # 2. Byte-range streaming (sky blue): exits plugin lower-right, rises straight into lower pill -> Infinidysk
+    s.path("M 498 408 L 603 408 L 603 262 L 700 262", color=sk["stroke"], width=2.2)
+    s.rect(532, 240, 142, 44, "#FFFFFF", sk["stroke"], rx=8, sw=1.2)
+    s.text(603, 258, "HTTP Range GET", size=12, weight="700", fill=sk["label"], anchor="middle")
+    s.text(603, 275, "/.ids/<shard>/<uuid>", size=11, fill=MUTED, anchor="middle")
 
     # 3. Optional symlink rsync mirror (bottom dashed arrow)
     s.arrow(702, 503, 500, 503, color=LINE, dash="6 4", width=1.8)
@@ -417,7 +417,7 @@ def scan_and_mirror_flow():
     s.text(460, 296, "Primary exists in same library, fully probed, size within 1%", size=13, weight="700", fill=e["label"])
 
     s.path("M 985 268 L 985 304 L 890 304 L 890 340", color=a["stroke"], width=2.2)
-    s.text(900, 326, "No mirrors_prefix / substitute / filename differs", size=12.5, weight="700", fill=a["label"])
+    s.text(1156, 326, "No mirrors_prefix / substitute / name differs", size=12, weight="700", fill=a["label"], anchor="end")
 
     # Branch A: Mirrored zero-read
     s.rect(40, 344, 540, 224, e["fill"], e["stroke"], rx=16, sw=1.8)

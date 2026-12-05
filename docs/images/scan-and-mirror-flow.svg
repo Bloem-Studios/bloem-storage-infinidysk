@@ -26,7 +26,7 @@
 <path d="M 985 268 L 985 304 L 310 304 L 310 340" fill="none" stroke="#10B981" stroke-width="2.2" marker-end="url(#arrow)"/>
 <text x="460" y="296" font-size="13" font-weight="700" fill="#047857" text-anchor="start">Primary exists in same library, fully probed, size within 1%</text>
 <path d="M 985 268 L 985 304 L 890 304 L 890 340" fill="none" stroke="#F59E0B" stroke-width="2.2" marker-end="url(#arrow)"/>
-<text x="900" y="326" font-size="12.5" font-weight="700" fill="#B45309" text-anchor="start">No mirrors_prefix / substitute / filename differs</text>
+<text x="1156" y="326" font-size="12" font-weight="700" fill="#B45309" text-anchor="end">No mirrors_prefix / substitute / name differs</text>
 <rect x="40" y="344" width="540" height="224" rx="16" fill="#ECFDF5" stroke="#10B981" stroke-width="1.8"/>
 <rect x="62" y="362" width="195" height="25.5" rx="12.75" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
 <text x="159.5" y="379.125" font-size="12.5" font-weight="600" fill="#047857" text-anchor="middle">ZERO-READ MIRROR PATH</text>

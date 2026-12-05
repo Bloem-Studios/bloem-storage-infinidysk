@@ -48,14 +48,14 @@
 <text x="720" y="490" font-size="13" font-weight="700" fill="#101827" text-anchor="start">Optional writer stack: Sonarr / Radarr / Harvester</text>
 <text x="720" y="510" font-size="12" font-weight="normal" fill="#4B5563" text-anchor="start">Submits NZBs to Infinidysk SABnzbd API and imports completed</text>
 <text x="720" y="526" font-size="12" font-weight="normal" fill="#4B5563" text-anchor="start">symlinks into /mnt/fallback/library.</text>
-<path d="M 498 364 L 600 364 L 600 202 L 700 202" fill="none" stroke="#8B5CF6" stroke-width="2.2" marker-end="url(#arrow)"/>
-<rect x="526" y="178" width="148" height="44" rx="8" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.2"/>
-<text x="600" y="196" font-size="12" font-weight="700" fill="#6D28D9" text-anchor="middle">GET /api/v1/files</text>
-<text x="600" y="213" font-size="11" font-weight="normal" fill="#4B5563" text-anchor="middle">X-Api-Key (JSON)</text>
-<path d="M 498 408 L 622 408 L 622 254 L 700 254" fill="none" stroke="#0EA5E9" stroke-width="2.2" marker-end="url(#arrow)"/>
-<rect x="526" y="304" width="148" height="44" rx="8" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
-<text x="600" y="322" font-size="12" font-weight="700" fill="#0369A1" text-anchor="middle">HTTP Range GET</text>
-<text x="600" y="339" font-size="11" font-weight="normal" fill="#4B5563" text-anchor="middle">/.ids/&lt;shard&gt;/&lt;uuid&gt;</text>
+<path d="M 498 358 L 522 358 L 522 200 L 700 200" fill="none" stroke="#8B5CF6" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="532" y="178" width="142" height="44" rx="8" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.2"/>
+<text x="603" y="196" font-size="12" font-weight="700" fill="#6D28D9" text-anchor="middle">GET /api/v1/files</text>
+<text x="603" y="213" font-size="11" font-weight="normal" fill="#4B5563" text-anchor="middle">X-Api-Key (JSON)</text>
+<path d="M 498 408 L 603 408 L 603 262 L 700 262" fill="none" stroke="#0EA5E9" stroke-width="2.2" marker-end="url(#arrow)"/>
+<rect x="532" y="240" width="142" height="44" rx="8" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.2"/>
+<text x="603" y="258" font-size="12" font-weight="700" fill="#0369A1" text-anchor="middle">HTTP Range GET</text>
+<text x="603" y="275" font-size="11" font-weight="normal" fill="#4B5563" text-anchor="middle">/.ids/&lt;shard&gt;/&lt;uuid&gt;</text>
 <line x1="702" y1="503" x2="500" y2="503" stroke="#9CA3AF" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
 <rect x="536" y="488" width="128" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
 <text x="600" y="505" font-size="11.5" font-weight="600" fill="#6B7280" text-anchor="middle">rsync symlinks</text>
