@@ -483,3 +483,174 @@ func TestServiceConfigureAndManifestSubcommand(t *testing.T) {
 		t.Fatalf("unexpected manifest output: %+v", m)
 	}
 }
+
+func TestDirectAPIModeVirtualSymlinksAndPureMoviesSeries(t *testing.T) {
+	fake := newFakeInfinidysk(t)
+	idPath1, _ := ShardedIDPath(testUUID1)
+	idPath2, _ := ShardedIDPath(testUUID2)
+	fake.dirs["/content/organized"] = []APIFileEntry{
+		{Name: "Movie (2024) {tmdb-100}.mkv", Kind: "symlink", Target: "/mnt/fallback/dav" + idPath1},
+		{Name: "Show - S01E01.mkv", Kind: "symlink", Target: idPath2},
+		{Name: "bad.mkv", Kind: "symlink", Target: "/etc/passwd"},
+	}
+
+	norm, err := (Config{
+		SourceID:          "infinidysk_pure",
+		SourceName:        "Pure Infinidysk",
+		BaseURL:           fake.server.URL,
+		APIKey:            testKey,
+		WebDAVUser:        testUser,
+		WebDAVPassword:    testPass,
+		RootPath:          "/content/organized",
+		MediaKinds:        []string{"movie", "series"},
+		AllowInsecureHTTP: true,
+	}).Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewProvider(norm, nil)
+	defer p.Close()
+
+	ctx := context.Background()
+	desc, err := p.Describe(ctx, &pb.DescribeRequest{})
+	if err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+	if len(desc.Sources) != 1 || len(desc.Sources[0].MediaKinds) != 2 {
+		t.Fatalf("unexpected describe: %+v", desc.Sources)
+	}
+
+	res, err := p.List(ctx, &pb.ListRequest{SourceId: norm.SourceID, DirectoryId: "root"})
+	if err != nil {
+		t.Fatalf("List virtual symlinks: %v", err)
+	}
+	if len(res.Entries) != 2 {
+		t.Fatalf("expected 2 valid virtual symlinks (bad target skipped), got %d: %+v", len(res.Entries), res.Entries)
+	}
+	for _, entry := range res.Entries {
+		stream := &fakeReadStream{ctx: ctx}
+		if err := p.Read(&pb.ReadRequest{
+			SourceId:         norm.SourceID,
+			EntryId:          entry.Id,
+			ExpectedRevision: entry.Revision,
+			Offset:           0,
+			Length:           512,
+		}, stream); err != nil {
+			t.Fatalf("Read %s failed: %v", entry.Name, err)
+		}
+		if len(stream.chunks) != 1 || len(stream.chunks[0].Data) != 512 {
+			t.Fatalf("unexpected chunk count/size for %s", entry.Name)
+		}
+	}
+}
+
+func TestMultipleProvidersMirroredAndSubstituteOnSameInfinidysk(t *testing.T) {
+	fake := newFakeInfinidysk(t)
+	base := t.TempDir()
+	mirrorRoot := filepath.Join(base, "harvest-tv")
+	subRoot := filepath.Join(base, "harvest-sub-tv")
+
+	epDir1 := filepath.Join(mirrorRoot, "television", "20s", "Show A (2025) {tvdb-111}", "Season 01")
+	epDir2 := filepath.Join(subRoot, "television", "20s", "Show B (2025) {tvdb-222}", "Season 01")
+	if err := os.MkdirAll(epDir1, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(epDir2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	idPath1, _ := ShardedIDPath(testUUID1)
+	idPath2, _ := ShardedIDPath(testUUID2)
+	if err := os.Symlink("/mnt/fallback/dav"+idPath1, filepath.Join(epDir1, "Show A - S01E01.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/mnt/fallback/dav"+idPath2, filepath.Join(epDir2, "Show B - S01E01.mkv")); err != nil {
+		t.Fatal(err)
+	}
+
+	makeProvider := func(sourceID, root string) *Provider {
+		t.Helper()
+		norm, err := (Config{
+			SourceID:          sourceID,
+			SourceName:        sourceID,
+			BaseURL:           fake.server.URL,
+			APIKey:            testKey,
+			WebDAVUser:        testUser,
+			WebDAVPassword:    testPass,
+			LibraryRoot:       root,
+			LinkTargetPrefix:  "/mnt/fallback/dav",
+			MediaKinds:        []string{"series"},
+			AllowInsecureHTTP: true,
+		}).Normalize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := NewProvider(norm, nil)
+		t.Cleanup(func() { _ = p.Close() })
+		return p
+	}
+
+	pMirror := makeProvider("infinidysk_harvest_tv", mirrorRoot)
+	pSub := makeProvider("infinidysk_harvest_sub_tv", subRoot)
+
+	walkFirstFile := func(p *Provider, sourceID string) *pb.Entry {
+		t.Helper()
+		ctx := context.Background()
+		dirID := "root"
+		for depth := 0; depth < 6; depth++ {
+			res, err := p.List(ctx, &pb.ListRequest{SourceId: sourceID, DirectoryId: dirID})
+			if err != nil {
+				t.Fatalf("List(%s, %s): %v", sourceID, dirID, err)
+			}
+			for _, e := range res.Entries {
+				if e.Kind == pb.EntryKind_ENTRY_KIND_FILE {
+					return e
+				}
+				if e.Kind == pb.EntryKind_ENTRY_KIND_DIRECTORY {
+					dirID = e.Id
+					break
+				}
+			}
+		}
+		t.Fatalf("no file found for %s", sourceID)
+		return nil
+	}
+
+	f1 := walkFirstFile(pMirror, "infinidysk_harvest_tv")
+	f2 := walkFirstFile(pSub, "infinidysk_harvest_sub_tv")
+	if f1.Name != "Show A - S01E01.mkv" || f2.Name != "Show B - S01E01.mkv" {
+		t.Fatalf("unexpected files: %s, %s", f1.Name, f2.Name)
+	}
+
+	// Cross-source entry access must be rejected with NotFound.
+	if _, err := pMirror.Stat(context.Background(), &pb.StatRequest{
+		SourceId: "infinidysk_harvest_sub_tv",
+		EntryId:  f2.Id,
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("expected NotFound on cross-source Stat, got %v", err)
+	}
+
+	// Both read cleanly from the shared Infinidysk backend.
+	for _, tc := range []struct {
+		p      *Provider
+		src    string
+		entry  *pb.Entry
+		expect []byte
+	}{
+		{pMirror, "infinidysk_harvest_tv", f1, fake.files[testUUID1][:256]},
+		{pSub, "infinidysk_harvest_sub_tv", f2, fake.files[testUUID2][:256]},
+	} {
+		stream := &fakeReadStream{ctx: context.Background()}
+		if err := tc.p.Read(&pb.ReadRequest{
+			SourceId:         tc.src,
+			EntryId:          tc.entry.Id,
+			ExpectedRevision: tc.entry.Revision,
+			Offset:           0,
+			Length:           256,
+		}, stream); err != nil {
+			t.Fatalf("Read %s: %v", tc.src, err)
+		}
+		if len(stream.chunks) != 1 || !bytes.Equal(stream.chunks[0].Data, tc.expect) {
+			t.Fatalf("payload mismatch for %s", tc.src)
+		}
+	}
+}

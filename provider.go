@@ -219,6 +219,41 @@ func (p *Provider) listDirectDir(ctx context.Context, relDir string, dirsOnly bo
 					ModifiedUnixNano: millisToNano(item.Added),
 					Revision:         fileRevision(item.ItemID, *item.Size),
 				})
+			case "symlink":
+				if dirsOnly {
+					continue
+				}
+				itemUUID, ok := p.extractDirectSymlinkID(item)
+				if !ok {
+					continue
+				}
+				size := int64(-1)
+				added := item.Added
+				if item.Size != nil && *item.Size >= 0 {
+					size = *item.Size
+				} else {
+					meta, err := p.client.LookupIndexed(ctx, itemUUID)
+					if err != nil || meta.Size == nil || *meta.Size < 0 {
+						continue
+					}
+					size = *meta.Size
+					if added == nil {
+						added = meta.Added
+					}
+				}
+				id, ok := encodeFileEntryID(itemUUID, childRel)
+				if !ok {
+					continue
+				}
+				all = append(all, &pb.Entry{
+					Id:               id,
+					Name:             name,
+					LogicalPath:      childRel,
+					Kind:             pb.EntryKind_ENTRY_KIND_FILE,
+					Size:             size,
+					ModifiedUnixNano: millisToNano(added),
+					Revision:         fileRevision(itemUUID, size),
+				})
 			}
 		}
 		if len(items) < indexPageSize {
@@ -514,6 +549,41 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 		}
 	}
 	return nil
+}
+
+// extractDirectSymlinkID extracts the target item UUID for a virtual symlink
+// returned by Infinidysk's JSON explorer API in Direct API mode.
+func (p *Provider) extractDirectSymlinkID(item APIFileEntry) (string, bool) {
+	if item.Target != "" {
+		if id, ok := p.extractItemID(item.Target); ok {
+			return id, true
+		}
+		if id, ok := extractShardedID(item.Target); ok {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// extractShardedID parses a bare /.ids/<5-level-shard>/<uuid> path.
+func extractShardedID(raw string) (string, bool) {
+	if !strings.HasPrefix(raw, "/.ids/") {
+		return "", false
+	}
+	parts := strings.Split(strings.TrimPrefix(raw, "/.ids/"), "/")
+	if len(parts) != 6 {
+		return "", false
+	}
+	id := parts[5]
+	if !isUUID(id) {
+		return "", false
+	}
+	for i := 0; i < 5; i++ {
+		if len(parts[i]) != 1 || parts[i][0] != id[i] {
+			return "", false
+		}
+	}
+	return id, true
 }
 
 // extractItemID validates a symlink target pointing into /.ids/x/x/x/x/x/<uuid>

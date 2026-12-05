@@ -41,6 +41,7 @@ type APIFileEntry struct {
 	Size   *int64 `json:"size"`
 	Added  *int64 `json:"added"` // Unix milliseconds
 	State  string `json:"state"`
+	Target string `json:"target"`
 }
 
 type apiFilePage struct {
