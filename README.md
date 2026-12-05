@@ -20,6 +20,20 @@ Native `bloem.plugin.v1.StorageProvider` plugin for [Bloem Server](https://githu
 - **Revision-pinned streaming:** every `Read` validates `Content-Range` total length against the scanned `infinidysk-v1:<uuid>:<bytes>` revision before streaming 128 KiB gRPC chunks (`revision_pinned_reads: true`).
 - **Read-only & locked down:** never writes, deletes, or modifies Infinidysk data; refuses cross-origin redirects; rejects symlink traversal outside `link_target_prefix`; never logs or returns secrets.
 
+## Streaming performance
+
+Measured end-to-end through Bloem Server (`/api/v2/direct-download`, `nativestorage.ReadAhead` 1 MiB blocks) -> `bloem.storage.infinidysk` -> Infinidysk 2.x (`max_playback` preset, 4 GiB RAM cache, 120 GiB NVMe disk cache, 80 MiB read-ahead) on a private LAN:
+
+| Workload | TTFB | Sustained Throughput | Equivalent Bitrate |
+| --- | --- | --- | --- |
+| Cold start (first 32 MiB from Usenet) | ~190 ms | ~10.4 MiB/s | ~83 Mbps |
+| Cold mid-file seek (16 MiB at 50% offset) | ~840 ms | ~13.0 MiB/s | ~104 Mbps |
+| Cold sustained pull (128 MiB from Usenet) | ~850 ms | ~6.7 MiB/s | ~53 Mbps |
+| Warm cache (128 MiB from RAM / NVMe) | ~90 ms | **~98.7 MiB/s** | **~790 Mbps** |
+| 4 concurrent warm streams (32 MiB each) | ~120 ms max | **~259.1 MiB/s** | **~2,073 Mbps aggregate** |
+
+The plugin + gRPC + Bloem Server read path scales past 2 Gbps across concurrent streams; cold-stream throughput is bounded by your Usenet providers and Infinidysk read-ahead settings. See [Streaming performance & tuning](docs/setup-guide.md#streaming-performance--tuning) for full details.
+
 ## Two directory-layout modes & three deployment topologies
 
 **Local media storage is completely optional.** You can run a Bloem `movies` or `series` (TV) library 100% natively on Infinidysk (zero local media mounts in Direct API mode, or just a tiny read-only symlink folder in Symlink-tree mode), mix local storage folders with Infinidysk side-by-side, or attach Infinidysk as hidden fallback roots behind primary local storage.

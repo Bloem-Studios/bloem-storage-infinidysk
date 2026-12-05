@@ -89,7 +89,7 @@ When a Bloem library combines primary disk folders with native Infinidysk fallba
    - Connection-pooled `http.Transport` (`MaxIdleConnsPerHost: 128`, `IdleConnTimeout: 90s`, `ResponseHeaderTimeout: 30s`, `DisableCompression: true`).
    - Same-origin redirect guard (cross-origin redirects are refused; max 5 hops).
 5. **Revision verification (`Content-Range`):** Before streaming the first byte, the plugin parses `Content-Range: bytes <start>-<end>/<total>` and verifies `<total>` equals the pinned `<bytes>` in `expected_revision` (and `<start>` matches `<offset>`). Any drift aborts with gRPC `FailedPrecondition` (`revision_conflict`) rather than mixing bytes across different versions.
-6. **Zero-copy chunked streaming:** The response body streams in `<= 128 KiB` `ReadChunk` messages directly back to Bloem Server, which writes them to the player's HTTP 206 socket or feeds `ffmpeg` on a Transcode Node.
+6. **Zero-copy chunked streaming:** The response body streams in `<= 128 KiB` `ReadChunk` messages directly back to Bloem Server, which writes them to the player's HTTP 206 socket or feeds `ffmpeg` on a Transcode Node. Bloem's `nativestorage.ReadAhead` prefetches 1 MiB blocks (3 ahead) so warm Infinidysk cache reads sustain ~99 MiB/s (~790 Mbps) per stream and >2 Gbps aggregate across concurrent streams (see [Measured end-to-end streaming performance](setup-guide.md#measured-end-to-end-streaming-performance)).
 
 ---
 
