@@ -930,8 +930,58 @@ func TestUnhealthyStateFilteredInListAndStat(t *testing.T) {
 	}
 
 	badID, _ := encodeFileEntryID(testUUID2, "bad.mkv")
-	if _, err := p.Stat(context.Background(), &pb.StatRequest{SourceId: cfg.SourceID, EntryId: badID}); status.Code(err) != codes.Unavailable {
-		t.Fatalf("expected Unavailable for corrupted Stat, got %v", err)
+	if _, err := p.Stat(context.Background(), &pb.StatRequest{SourceId: cfg.SourceID, EntryId: badID}); status.Code(err) != codes.DataLoss {
+		t.Fatalf("expected DataLoss for corrupted Stat, got %v", err)
+	}
+}
+
+// A read that fails is DataLoss only when Infinidysk itself now marks the file
+// terminally unhealthy; a healthy file, or a state lookup that fails, keeps
+// Unavailable, so an outage is never reported as lost data.
+func TestReadFailureIsDataLossOnlyForUnhealthyFiles(t *testing.T) {
+	sz := int64(1024)
+	for _, tc := range []struct {
+		name, state string
+		lookup      int
+		want        codes.Code
+	}{
+		{"action_needed", "action_needed", http.StatusOK, codes.DataLoss},
+		{"healthy", "healthy", http.StatusOK, codes.Unavailable},
+		{"lookup fails", "action_needed", http.StatusBadGateway, codes.Unavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/.ids/0/1/a/2/3/" + testUUID1:
+					// missing articles: Infinidysk fails the range
+					http.Error(w, "segment unavailable", http.StatusInternalServerError)
+				case "/api/v1/files/" + testUUID1:
+					if tc.lookup != http.StatusOK {
+						http.Error(w, "api down", tc.lookup)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(apiSingleFile{
+						Entry: APIFileEntry{Name: "x.mkv", Kind: "file", ItemID: testUUID1, Size: &sz, State: tc.state},
+					})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			cfg, err := (Config{SourceID: "infinidysk_read", BaseURL: srv.URL, APIKey: testKey, WebDAVUser: testUser,
+				WebDAVPassword: testPass, AllowInsecureHTTP: true}).Normalize()
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := NewProvider(cfg, nil)
+			defer p.Close()
+			id, _ := encodeFileEntryID(testUUID1, "x.mkv")
+			err = p.Read(&pb.ReadRequest{SourceId: cfg.SourceID, EntryId: id, ExpectedRevision: fileRevision(testUUID1, sz), Offset: 0, Length: 16},
+				&discardReadStream{ctx: context.Background()})
+			if status.Code(err) != tc.want {
+				t.Fatalf("read failure answered %v, want %s", err, tc.want)
+			}
+		})
 	}
 }
 

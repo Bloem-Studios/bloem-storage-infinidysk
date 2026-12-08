@@ -100,6 +100,7 @@ When a Bloem library combines primary disk folders with native Infinidysk fallba
 | HTTP `404` on `/.ids/` or `/api/v1/files/{id}` | `NotFound` | Confirmed missing only on explicit `404`; directory listing gaps require 2 consecutive complete scans. |
 | `Content-Range` total size != `expected_revision` | `FailedPrecondition` | Aborts read cleanly; prevents corrupt byte mixing. |
 | HTTP `5xx`, timeout (`30s` header), TCP reset, DNS error | `Unavailable` | Triggers bounded scan/read retries without deleting catalog entries. |
+| File in a terminal unhealthy state (`corrupted`, `failed`, `unavailable`, `missing`, `unhealthy`, `deleted`, `error`, `action_needed`): `Stat`, or a `Read` that failed while Infinidysk now reports that state (checked fresh with `GET /api/v1/files/{id}`) | `DataLoss` | The scan leaves that one file out and counts it as an error instead of failing its location. A read failure on a file Infinidysk still calls healthy, or whose state cannot be read, stays `Unavailable`. |
 | Cross-origin redirect or >5 redirects | `Unavailable` | Refused by `CheckRedirect` before following any cross-origin target. |
 | Symlink escaping `link_target_prefix` or malformed `/.ids/` shard | Skipped (`List`) / `FailedPrecondition` (`Stat`) | Rejected locally before any network request is made. |
 

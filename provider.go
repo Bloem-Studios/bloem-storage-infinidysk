@@ -425,7 +425,7 @@ func (p *Provider) Stat(ctx context.Context, req *pb.StatRequest) (*pb.StatRespo
 		return nil, mapError(err)
 	}
 	if isUnhealthyState(meta.State) {
-		return nil, status.Error(codes.Unavailable, "file unhealthy in infinidysk")
+		return nil, errFileUnhealthy
 	}
 	if meta.Size == nil || *meta.Size < 0 {
 		return nil, status.Error(codes.Unavailable, "file size missing")
@@ -527,7 +527,7 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 
 	rs, err := p.client.OpenRangeStream(ctx, itemUUID, offset, length, expectedSize)
 	if err != nil {
-		return mapError(err)
+		return p.readFailure(ctx, itemUUID, mapError(err))
 	}
 
 	bufPtr := readChunkPool.Get().(*[]byte)
@@ -542,7 +542,7 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 		rs.Finish(false)
 		rs, err = p.client.OpenRangeFresh(ctx, itemUUID, offset, length, expectedSize)
 		if err != nil {
-			return mapError(err)
+			return p.readFailure(ctx, itemUUID, mapError(err))
 		}
 		n, readErr = io.ReadFull(rs, buf[:wantFirst])
 	}
@@ -567,7 +567,7 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 			return nil
 		}
 		rs.Finish(false)
-		return mapReadStreamError(ctx, readErr)
+		return p.readFailure(ctx, itemUUID, mapReadStreamError(ctx, readErr))
 	}
 
 	for remaining > 0 {
@@ -596,11 +596,35 @@ func (p *Provider) Read(req *pb.ReadRequest, stream grpc.ServerStreamingServer[p
 				return nil
 			}
 			rs.Finish(false)
-			return mapReadStreamError(ctx, readErr)
+			return p.readFailure(ctx, itemUUID, mapReadStreamError(ctx, readErr))
 		}
 	}
 	rs.Finish(true)
 	return nil
+}
+
+// errFileUnhealthy answers for a file Infinidysk itself marks terminally
+// unhealthy (isUnhealthyState). DataLoss, not Unavailable: the file will not
+// read again, and Bloem's scan leaves such a file out instead of failing its
+// whole location, which it must do for Unavailable (an outage looks the same).
+var errFileUnhealthy = status.Error(codes.DataLoss, "file unhealthy in infinidysk")
+
+// readFailure turns a read that failed as Unavailable into DataLoss when
+// Infinidysk now reports the file terminally unhealthy: its own verdict, read
+// fresh (GetFile, not the index cache). Anything else, including a failed
+// lookup or a canceled request, keeps the original error, so an outage is never
+// reported as lost data.
+func (p *Provider) readFailure(ctx context.Context, itemUUID string, err error) error {
+	if status.Code(err) != codes.Unavailable || ctx.Err() != nil {
+		return err
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, apiRequestTimeout)
+	defer cancel()
+	meta, lookupErr := p.client.GetFile(checkCtx, itemUUID)
+	if lookupErr == nil && isUnhealthyState(meta.State) {
+		return errFileUnhealthy
+	}
+	return err
 }
 
 func mapReadStreamError(ctx context.Context, readErr error) error {
