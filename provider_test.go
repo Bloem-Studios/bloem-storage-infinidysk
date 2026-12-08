@@ -508,7 +508,7 @@ func TestServiceConfigureAndManifestSubcommand(t *testing.T) {
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("invalid manifest JSON: %v\n%s", err, out)
 	}
-	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.6" {
+	if m["pluginId"] != "bloem.storage.infinidysk" || m["version"] != "0.1.7" {
 		t.Fatalf("unexpected manifest output: %+v", m)
 	}
 }
