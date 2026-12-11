@@ -2,7 +2,7 @@ module github.com/Bloem-Studios/bloem-storage-infinidysk
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/Bloem-Studios/bloem-plugin-sdk v0.30.1
